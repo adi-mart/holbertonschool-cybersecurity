@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import math
 import socket
 from concurrent.futures import ThreadPoolExecutor
+import time
 
 
 bad_vulnerabilities = [
@@ -66,7 +68,11 @@ def guess_service(port: int) -> str:
     return common_services.get(port, "unknown")
 
 
-def scan_one(ip, port):
+def scan_one(ip, port, delay=0.0):
+    if delay > 0:
+        print(f"[DEBUG] Sleeping {delay:g}s before next scan attempt...")
+        time.sleep(delay)
+
     if check_port(ip, port):
         banner = get_banner(ip, port)
         service = guess_service(port) if banner == "Unknown" else banner
@@ -83,11 +89,12 @@ def scan_one(ip, port):
         }
 
 
-def scan_ports(ip, start_port, end_port):
+def scan_ports(ip, start_port, end_port, delay=0.0):
     print(f"Scanning {ip} from {start_port} to {end_port}...")
     with ThreadPoolExecutor(max_workers=50) as ex:
         results = ex.map(
-            lambda p: scan_one(ip, p), range(start_port, end_port + 1)
+            lambda p: scan_one(ip, p, delay),
+            range(start_port, end_port + 1),
         )
         return [r for r in results if r]
 
@@ -153,10 +160,20 @@ def main():
     parser.add_argument(
         "-o", "--output", help="Write scan results to a JSON file"
     )
+    parser.add_argument(
+        "-d",
+        "--delay",
+        type=float,
+        default=0.0,
+        help="Seconds to pause before each scan attempt (default: 0)",
+    )
     args = parser.parse_args()
 
+    if not math.isfinite(args.delay) or args.delay < 0:
+        parser.error("--delay must be a finite, non-negative number")
+
     start_port, end_port = args.ports
-    results = scan_ports(args.target, start_port, end_port)
+    results = scan_ports(args.target, start_port, end_port, args.delay)
 
     if args.output:
         with open(args.output, "w", encoding="utf-8") as output_file:
