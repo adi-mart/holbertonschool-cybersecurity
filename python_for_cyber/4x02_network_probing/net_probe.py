@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 MAX_WORKERS = 50
 CONNECT_TIMEOUT = 1
 BANNER_TIMEOUT = 2
+SCAN_DELAY = 0.0  # set from --delay in main()
 
 KNOWN_VULNERABLE = (
     "vsftpd 2.3.4",
@@ -79,9 +80,7 @@ def check_port(ip: str, port: int) -> bool:
 def get_banner(ip: str, port: int) -> str:
     """Grab a banner from ip:port, or 'Unknown' if none is returned."""
     try:
-        with socket.create_connection(
-            (ip, port), timeout=BANNER_TIMEOUT
-        ) as sock:
+        with socket.create_connection((ip, port), timeout=BANNER_TIMEOUT) as sock:
             sock.settimeout(BANNER_TIMEOUT)
             sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
             banner = sock.recv(1024).decode(errors="ignore").strip()
@@ -121,14 +120,12 @@ def scan_one(ip: str, port: int, delay: float = 0.0):
     }
 
 
-def scan_ports(
-    ip: str, start_port: int, end_port: int, delay: float = 0.0
-) -> list:
+def scan_ports(ip: str, start_port: int, end_port: int) -> list:
     """Scan a port range concurrently and return the open ports."""
     print(f"Scanning {ip} from {start_port} to {end_port}...")
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
         results = executor.map(
-            lambda port: scan_one(ip, port, delay),
+            lambda port: scan_one(ip, port, SCAN_DELAY),
             range(start_port, end_port + 1),
         )
         return [result for result in results if result]
@@ -141,9 +138,7 @@ def non_negative_float(value: str) -> float:
     except ValueError as exc:
         raise argparse.ArgumentTypeError("must be a number") from exc
     if not math.isfinite(number) or number < 0:
-        raise argparse.ArgumentTypeError(
-            "must be a finite, non-negative number"
-        )
+        raise argparse.ArgumentTypeError("must be a finite, non-negative number")
     return number
 
 
@@ -172,10 +167,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main():
+    global SCAN_DELAY
+
     args = build_parser().parse_args()
     start_port, end_port = args.ports
+    SCAN_DELAY = args.delay
 
-    results = scan_ports(args.target, start_port, end_port, args.delay)
+    results = scan_ports(args.target, start_port, end_port)
 
     if args.output:
         with open(args.output, "w", encoding="utf-8") as output_file:
