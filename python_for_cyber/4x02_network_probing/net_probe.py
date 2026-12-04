@@ -3,6 +3,14 @@ import socket
 from concurrent.futures import ThreadPoolExecutor
 import time
 
+bad_vulnerabilities = {
+    "vsftpd 2.3.4",
+    "Apache 2.2.8"
+}
+
+def check_vulnerability(banner: str) -> str:
+    if banner in bad_vulnerabilities:
+        return "[VULNERABLE]"
 
 def guess_service(port: int) -> str:
     common_services = {
@@ -105,6 +113,7 @@ def main():
     results = scan_ports("192.168.1.1", 1, 1024)
     end = time.time()
     print(f"Scan completed in {end - start:.2f} seconds")
+    print(f"Port: {results} Open: {len(results)}")
 
 
 if __name__ == "__main__":
