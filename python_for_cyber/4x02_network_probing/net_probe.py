@@ -10,8 +10,9 @@ bad_vulnerabilities = {
 
 
 def check_vulnerability(banner: str) -> str:
-    if banner in bad_vulnerabilities:
+    if any(signature in banner for signature in bad_vulnerabilities):
         return "[VULNERABLE]"
+    return ""
 
 
 def guess_service(port: int) -> str:
@@ -45,7 +46,11 @@ def scan_one(ip, port):
     if check_port(ip, port):
         banner = get_banner(ip, port)
         service = guess_service(port) if banner == "Unknown" else banner
-        print(f"[+] Port {port} Open: {banner}")
+        vulnerability_status = check_vulnerability(banner)
+        status_suffix = (
+            f" {vulnerability_status}" if vulnerability_status else ""
+        )
+        print(f"[+] Port {port} Open: {banner}{status_suffix}")
         return {"port": port, "service": service}
 
 
