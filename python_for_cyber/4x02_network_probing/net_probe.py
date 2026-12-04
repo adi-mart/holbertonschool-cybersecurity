@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
+import argparse
+import json
 import socket
 from concurrent.futures import ThreadPoolExecutor
-import time
 
 
 bad_vulnerabilities = [
@@ -18,6 +19,24 @@ def check_vulnerability(banner: str) -> str:
     ):
         return "[VULNERABLE]"
     return ""
+
+
+def parse_port_range(port_range: str) -> tuple:
+    try:
+        start_port, end_port = (
+            int(port) for port in port_range.split("-", maxsplit=1)
+        )
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "ports must be in the form START-END"
+        ) from exc
+
+    if not (1 <= start_port <= end_port <= 65535):
+        raise argparse.ArgumentTypeError(
+            "ports must be between 1 and 65535, with START <= END"
+        )
+
+    return start_port, end_port
 
 
 def guess_service(port: int) -> str:
@@ -56,7 +75,12 @@ def scan_one(ip, port):
             f" {vulnerability_status}" if vulnerability_status else ""
         )
         print(f"[+] Port {port} Open: {banner}{status_suffix}")
-        return {"port": port, "service": service}
+        return {
+            "port": port,
+            "state": "open",
+            "service": service,
+            "vulnerability": "YES" if vulnerability_status else "NO",
+        }
 
 
 def scan_ports(ip, start_port, end_port):
@@ -116,15 +140,28 @@ def check_port(ip: str, port: int) -> bool:
 
 
 def main():
-    print("NetProbe v1.0 initialized...")
-    print(f"Port 80 is open: {check_port('google.com', 80)}")
-    print(f"Port 81 is open: {check_port('google.com', 81)}")
-    print(ping_sweep("192.168.1"))
-    print(get_banner("scanme.nmap.org", 22))
-    start = time.time()
-    results = scan_ports("192.168.1.1", 1, 1024)
-    end = time.time()
-    print(f"Scan completed in {end - start:.2f} seconds")
+    parser = argparse.ArgumentParser(description="Scan a target's TCP ports.")
+    parser.add_argument("-t", "--target", required=True, help="Target IP")
+    parser.add_argument(
+        "-p",
+        "--ports",
+        required=True,
+        type=parse_port_range,
+        metavar="START-END",
+        help="Port range to scan, e.g. 1-1000",
+    )
+    parser.add_argument(
+        "-o", "--output", help="Write scan results to a JSON file"
+    )
+    args = parser.parse_args()
+
+    start_port, end_port = args.ports
+    results = scan_ports(args.target, start_port, end_port)
+
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as output_file:
+            json.dump(results, output_file, indent=2)
+            output_file.write("\n")
 
 
 if __name__ == "__main__":
