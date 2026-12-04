@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 MAX_WORKERS = 50
 CONNECT_TIMEOUT = 1
 BANNER_TIMEOUT = 2
-SCAN_DELAY = 0.0  # set from --delay in main()
+SCAN_DELAY = 0.0
 
 KNOWN_VULNERABLE = (
     "vsftpd 2.3.4",
@@ -80,7 +80,9 @@ def check_port(ip: str, port: int) -> bool:
 def get_banner(ip: str, port: int) -> str:
     """Grab a banner from ip:port, or 'Unknown' if none is returned."""
     try:
-        with socket.create_connection((ip, port), timeout=BANNER_TIMEOUT) as sock:
+        with socket.create_connection(
+            (ip, port), timeout=BANNER_TIMEOUT
+        ) as sock:
             sock.settimeout(BANNER_TIMEOUT)
             sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
             banner = sock.recv(1024).decode(errors="ignore").strip()
@@ -138,7 +140,9 @@ def non_negative_float(value: str) -> float:
     except ValueError as exc:
         raise argparse.ArgumentTypeError("must be a number") from exc
     if not math.isfinite(number) or number < 0:
-        raise argparse.ArgumentTypeError("must be a finite, non-negative number")
+        raise argparse.ArgumentTypeError(
+            "must be a finite, non-negative number"
+        )
     return number
 
 
