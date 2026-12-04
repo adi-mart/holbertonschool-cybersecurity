@@ -11,6 +11,7 @@ bad_vulnerabilities = [
     "vsftpd 2.3.4",
     "Apache 2.2.8",
 ]
+SCAN_DELAY = 0.0
 
 
 def check_vulnerability(banner: str) -> str:
@@ -89,11 +90,11 @@ def scan_one(ip, port, delay=0.0):
         }
 
 
-def scan_ports(ip, start_port, end_port, delay=0.0):
+def scan_ports(ip, start_port, end_port):
     print(f"Scanning {ip} from {start_port} to {end_port}...")
     with ThreadPoolExecutor(max_workers=50) as ex:
         results = ex.map(
-            lambda p: scan_one(ip, p, delay),
+            lambda p: scan_one(ip, p, SCAN_DELAY),
             range(start_port, end_port + 1),
         )
         return [r for r in results if r]
@@ -173,7 +174,9 @@ def main():
         parser.error("--delay must be a finite, non-negative number")
 
     start_port, end_port = args.ports
-    results = scan_ports(args.target, start_port, end_port, args.delay)
+    global SCAN_DELAY
+    SCAN_DELAY = args.delay
+    results = scan_ports(args.target, start_port, end_port)
 
     if args.output:
         with open(args.output, "w", encoding="utf-8") as output_file:
