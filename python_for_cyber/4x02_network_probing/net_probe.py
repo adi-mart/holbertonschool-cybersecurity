@@ -3,151 +3,145 @@ import argparse
 import json
 import math
 import socket
-from concurrent.futures import ThreadPoolExecutor
 import time
+from concurrent.futures import ThreadPoolExecutor
 
+MAX_WORKERS = 50
+CONNECT_TIMEOUT = 1
+BANNER_TIMEOUT = 2
 
-bad_vulnerabilities = [
+KNOWN_VULNERABLE = (
     "vsftpd 2.3.4",
     "Apache 2.2.8",
-]
-SCAN_DELAY = 0.0
+)
 
-
-def check_vulnerability(banner: str) -> str:
-    normalized_banner = banner.lower()
-    if any(
-        signature.lower() in normalized_banner
-        for signature in bad_vulnerabilities
-    ):
-        return "[VULNERABLE]"
-    return ""
+COMMON_SERVICES = {
+    20: "ftp-data",
+    21: "ftp",
+    22: "ssh",
+    23: "telnet",
+    25: "smtp",
+    53: "dns",
+    67: "dhcp",
+    68: "dhcp",
+    80: "http",
+    110: "pop3",
+    123: "ntp",
+    143: "imap",
+    161: "snmp",
+    389: "ldap",
+    443: "https",
+    445: "smb",
+    3306: "mysql",
+    3389: "rdp",
+    5432: "postgresql",
+    6379: "redis",
+    8080: "http-alt",
+}
 
 
 def parse_port_range(port_range: str) -> tuple:
+    """Parse 'START-END' into a (start, end) tuple of ints."""
     try:
-        start_port, end_port = (
-            int(port) for port in port_range.split("-", maxsplit=1)
-        )
+        start, end = (int(p) for p in port_range.split("-", maxsplit=1))
     except ValueError as exc:
         raise argparse.ArgumentTypeError(
             "ports must be in the form START-END"
         ) from exc
 
-    if not (1 <= start_port <= end_port <= 65535):
+    if not 1 <= start <= end <= 65535:
         raise argparse.ArgumentTypeError(
             "ports must be between 1 and 65535, with START <= END"
         )
-
-    return start_port, end_port
+    return start, end
 
 
 def guess_service(port: int) -> str:
-    common_services = {
-        20: "ftp-data",
-        21: "ftp",
-        22: "ssh",
-        23: "telnet",
-        25: "smtp",
-        53: "dns",
-        67: "dhcp",
-        68: "dhcp",
-        80: "http",
-        110: "pop3",
-        123: "ntp",
-        143: "imap",
-        161: "snmp",
-        389: "ldap",
-        443: "https",
-        445: "smb",
-        3306: "mysql",
-        3389: "rdp",
-        5432: "postgresql",
-        6379: "redis",
-        8080: "http-alt",
-    }
-    return common_services.get(port, "unknown")
+    """Return the usual service name for a port, or 'unknown'."""
+    return COMMON_SERVICES.get(port, "unknown")
 
 
-def scan_one(ip, port, delay=0.0):
-    if delay > 0:
-        print(f"[DEBUG] Sleeping {delay:g}s before next scan attempt...")
-        time.sleep(delay)
-
-    if check_port(ip, port):
-        banner = get_banner(ip, port)
-        service = guess_service(port) if banner == "Unknown" else banner
-        vulnerability_status = check_vulnerability(banner)
-        status_suffix = (
-            f" {vulnerability_status}" if vulnerability_status else ""
-        )
-        print(f"[+] Port {port} Open: {banner}{status_suffix}")
-        return {
-            "port": port,
-            "state": "open",
-            "service": service,
-            "vulnerability": "YES" if vulnerability_status else "NO",
-        }
-
-
-def scan_ports(ip, start_port, end_port):
-    print(f"Scanning {ip} from {start_port} to {end_port}...")
-    with ThreadPoolExecutor(max_workers=50) as ex:
-        results = ex.map(
-            lambda p: scan_one(ip, p, SCAN_DELAY),
-            range(start_port, end_port + 1),
-        )
-        return [r for r in results if r]
-
-
-def get_banner(ip: str, port: int) -> str:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(2)
-
-    try:
-        sock.connect((ip, port))
-        sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
-
-        banner = sock.recv(1024).decode(errors="ignore").strip()
-
-        if not banner:
-            return "Unknown"
-
-        return banner
-
-    except OSError:
-        return "Unknown"
-
-    finally:
-        sock.close()
-
-
-def ping_sweep(subnet: str) -> list:
-    live_hosts = []
-
-    for i in range(1, 255):
-        ip = f"{subnet}.{i}"
-
-        if check_port(ip, 80):
-            live_hosts.append(ip)
-
-    return live_hosts
+def check_vulnerability(banner: str) -> bool:
+    """Return True if the banner matches a known vulnerable version."""
+    banner = banner.lower()
+    return any(sig.lower() in banner for sig in KNOWN_VULNERABLE)
 
 
 def check_port(ip: str, port: int) -> bool:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(1)
-
+    """Return True if a TCP connection to ip:port succeeds."""
     try:
-        sock.connect((ip, port))
-        return True
-    except (ConnectionRefusedError, socket.timeout, socket.gaierror, OSError):
+        with socket.create_connection((ip, port), timeout=CONNECT_TIMEOUT):
+            return True
+    except OSError:
         return False
-    finally:
-        sock.close()
 
 
-def main():
+def get_banner(ip: str, port: int) -> str:
+    """Grab a banner from ip:port, or 'Unknown' if none is returned."""
+    try:
+        with socket.create_connection((ip, port), timeout=BANNER_TIMEOUT) as sock:
+            sock.settimeout(BANNER_TIMEOUT)
+            sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
+            banner = sock.recv(1024).decode(errors="ignore").strip()
+    except OSError:
+        return "Unknown"
+    return banner or "Unknown"
+
+
+def ping_sweep(subnet: str) -> list:
+    """Return hosts of a /24 subnet (e.g. '192.168.1') answering on port 80."""
+    return [
+        ip
+        for ip in (f"{subnet}.{i}" for i in range(1, 255))
+        if check_port(ip, 80)
+    ]
+
+
+def scan_one(ip: str, port: int, delay: float = 0.0):
+    """Scan a single port. Return a result dict if open, else None."""
+    if delay > 0:
+        print(f"[DEBUG] Sleeping {delay:g}s before next packet...")
+        time.sleep(delay)
+
+    if not check_port(ip, port):
+        return None
+
+    banner = get_banner(ip, port)
+    vulnerable = check_vulnerability(banner)
+    suffix = " [VULNERABLE]" if vulnerable else ""
+    print(f"[+] Port {port} Open: {banner}{suffix}")
+
+    return {
+        "port": port,
+        "state": "open",
+        "service": guess_service(port) if banner == "Unknown" else banner,
+        "vulnerability": "YES" if vulnerable else "NO",
+    }
+
+
+def scan_ports(ip: str, start_port: int, end_port: int, delay: float = 0.0) -> list:
+    """Scan a port range concurrently and return the open ports."""
+    print(f"Scanning {ip} from {start_port} to {end_port}...")
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        results = executor.map(
+            lambda port: scan_one(ip, port, delay),
+            range(start_port, end_port + 1),
+        )
+        return [result for result in results if result]
+
+
+def non_negative_float(value: str) -> float:
+    """argparse type: a finite float >= 0."""
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a number") from exc
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError("must be a finite, non-negative number")
+    return number
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Scan a target's TCP ports.")
     parser.add_argument("-t", "--target", required=True, help="Target IP")
     parser.add_argument(
@@ -164,19 +158,18 @@ def main():
     parser.add_argument(
         "-d",
         "--delay",
-        type=float,
+        type=non_negative_float,
         default=0.0,
         help="Seconds to pause before each scan attempt (default: 0)",
     )
-    args = parser.parse_args()
+    return parser
 
-    if not math.isfinite(args.delay) or args.delay < 0:
-        parser.error("--delay must be a finite, non-negative number")
 
+def main():
+    args = build_parser().parse_args()
     start_port, end_port = args.ports
-    global SCAN_DELAY
-    SCAN_DELAY = args.delay
-    results = scan_ports(args.target, start_port, end_port)
+
+    results = scan_ports(args.target, start_port, end_port, args.delay)
 
     if args.output:
         with open(args.output, "w", encoding="utf-8") as output_file:
