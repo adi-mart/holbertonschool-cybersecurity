@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import random
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +12,7 @@ bad_vulnerabilities = [
     "Apache 2.2.8",
 ]
 SCAN_DELAY = 0.0
+RANDOM_SCAN = False
 
 
 def check_vulnerability(banner: str) -> str:
@@ -97,11 +99,13 @@ def scan_one(ip, port, delay=None):
 
 def scan_ports(ip, start_port, end_port):
     print(f"Scanning {ip} from {start_port} to {end_port}...")
+    ports = list(range(start_port, end_port + 1))
+    if RANDOM_SCAN:
+        print("Scanning ports randomly...")
+        random.shuffle(ports)
+
     with ThreadPoolExecutor(max_workers=50) as ex:
-        results = ex.map(
-            lambda p: scan_one(ip, p, SCAN_DELAY),
-            range(start_port, end_port + 1),
-        )
+        results = ex.map(lambda p: scan_one(ip, p, SCAN_DELAY), ports)
         return [r for r in results if r]
 
 
@@ -153,7 +157,7 @@ def check_port(ip: str, port: int) -> bool:
 
 
 def main():
-    global SCAN_DELAY
+    global SCAN_DELAY, RANDOM_SCAN
 
     parser = argparse.ArgumentParser(description="Scan a target's TCP ports.")
     parser.add_argument("-t", "--target", required=True, help="Target IP")
@@ -175,6 +179,12 @@ def main():
         default=0.0,
         help="Seconds to pause before each scan attempt (default: 0)",
     )
+    parser.add_argument(
+        "-r",
+        "--random",
+        action="store_true",
+        help="Shuffle the ports before scanning them",
+    )
     args = parser.parse_args()
 
     if not math.isfinite(args.delay) or args.delay < 0:
@@ -182,6 +192,7 @@ def main():
 
     start_port, end_port = args.ports
     SCAN_DELAY = args.delay
+    RANDOM_SCAN = args.random
     results = scan_ports(args.target, start_port, end_port)
 
     if args.output:
