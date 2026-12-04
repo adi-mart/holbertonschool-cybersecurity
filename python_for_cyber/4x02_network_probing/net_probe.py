@@ -9,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 MAX_WORKERS = 50
 CONNECT_TIMEOUT = 1
 BANNER_TIMEOUT = 2
+SCAN_DELAY = 0.0
+
 KNOWN_VULNERABLE = (
     "vsftpd 2.3.4",
     "Apache 2.2.8",
@@ -98,8 +100,12 @@ def ping_sweep(subnet: str) -> list:
     ]
 
 
-def scan_one(ip: str, port: int):
+def scan_one(ip: str, port: int, delay: float = 0.0):
     """Scan a single port. Return a result dict if open, else None."""
+    if delay > 0:
+        print(f"[DEBUG] Sleeping {delay:g}s before next packet...")
+        time.sleep(delay)
+
     if not check_port(ip, port):
         return None
 
@@ -116,23 +122,15 @@ def scan_one(ip: str, port: int):
     }
 
 
-def scan_ports(
-    ip: str, start_port: int, end_port: int, delay: float = 0.0
-) -> list:
+def scan_ports(ip: str, start_port: int, end_port: int) -> list:
     """Scan a port range concurrently and return the open ports."""
     print(f"Scanning {ip} from {start_port} to {end_port}...")
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = []
-        for port in range(start_port, end_port + 1):
-            if delay > 0:
-                print(f"[DEBUG] Sleeping {delay:g}s before next packet...")
-                time.sleep(delay)
-            futures.append(executor.submit(scan_one, ip, port))
-        return [
-            result
-            for result in (future.result() for future in futures)
-            if result
-        ]
+        results = executor.map(
+            lambda port: scan_one(ip, port, SCAN_DELAY),
+            range(start_port, end_port + 1),
+        )
+        return [result for result in results if result]
 
 
 def non_negative_float(value: str) -> float:
@@ -173,10 +171,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main():
+    global SCAN_DELAY
+
     args = build_parser().parse_args()
     start_port, end_port = args.ports
+    SCAN_DELAY = args.delay
 
-    results = scan_ports(args.target, start_port, end_port, args.delay)
+    results = scan_ports(args.target, start_port, end_port)
 
     if args.output:
         with open(args.output, "w", encoding="utf-8") as output_file:
