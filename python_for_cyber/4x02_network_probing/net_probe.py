@@ -80,9 +80,7 @@ def check_port(ip: str, port: int) -> bool:
 def get_banner(ip: str, port: int) -> str:
     """Grab a banner from ip:port, or 'Unknown' if none is returned."""
     try:
-        with socket.create_connection(
-            (ip, port), timeout=BANNER_TIMEOUT
-        ) as sock:
+        with socket.create_connection((ip, port), timeout=BANNER_TIMEOUT) as sock:
             sock.settimeout(BANNER_TIMEOUT)
             sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
             banner = sock.recv(1024).decode(errors="ignore").strip()
@@ -100,8 +98,13 @@ def ping_sweep(subnet: str) -> list:
     ]
 
 
-def scan_one(ip: str, port: int, delay: float = 0.0):
-    """Scan a single port. Return a result dict if open, else None."""
+def scan_one(ip: str, port: int, delay=None):
+    """Scan a single port. Return a result dict if open, else None.
+
+    The delay defaults to the global SCAN_DELAY set from --delay.
+    """
+    if delay is None:
+        delay = SCAN_DELAY
     if delay > 0:
         print(f"[DEBUG] Sleeping {delay:g}s before next packet...")
         time.sleep(delay)
@@ -127,7 +130,7 @@ def scan_ports(ip: str, start_port: int, end_port: int) -> list:
     print(f"Scanning {ip} from {start_port} to {end_port}...")
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
         results = executor.map(
-            lambda port: scan_one(ip, port, SCAN_DELAY),
+            lambda port: scan_one(ip, port),
             range(start_port, end_port + 1),
         )
         return [result for result in results if result]
@@ -140,9 +143,7 @@ def non_negative_float(value: str) -> float:
     except ValueError as exc:
         raise argparse.ArgumentTypeError("must be a number") from exc
     if not math.isfinite(number) or number < 0:
-        raise argparse.ArgumentTypeError(
-            "must be a finite, non-negative number"
-        )
+        raise argparse.ArgumentTypeError("must be a finite, non-negative number")
     return number
 
 
