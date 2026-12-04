@@ -10,7 +10,11 @@ bad_vulnerabilities = {
 
 
 def check_vulnerability(banner: str) -> str:
-    if any(signature in banner for signature in bad_vulnerabilities):
+    normalized_banner = banner.lower()
+    if any(
+        signature.lower() in normalized_banner
+        for signature in bad_vulnerabilities
+    ):
         return "[VULNERABLE]"
     return ""
 
