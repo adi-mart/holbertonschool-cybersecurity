@@ -8,9 +8,11 @@ bad_vulnerabilities = {
     "Apache 2.2.8"
 }
 
+
 def check_vulnerability(banner: str) -> str:
     if banner in bad_vulnerabilities:
         return "[VULNERABLE]"
+
 
 def guess_service(port: int) -> str:
     common_services = {
