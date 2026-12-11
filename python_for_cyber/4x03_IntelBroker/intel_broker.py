@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
+import subprocess
 import requests
 
 BASE_URL = "http://localhost:5000"
 
 
 def _query(service: str, ip: str) -> dict:
+    """Send a GET request to the mock API and return the JSON payload.
+
+    Raises:
+        requests.exceptions.ConnectionError: if the server is unreachable.
+        requests.exceptions.Timeout: if the server does not answer in time.
+        requests.HTTPError: if the status code is not 200.
+    """
     url = f"{BASE_URL}/{service}/{ip}"
 
     try:
@@ -37,6 +45,29 @@ def query_abuseipdb(ip: str) -> dict:
     return _query("abuseipdb", ip)
 
 
+def run_nmap(ip: str) -> str:
+    """Scan ports 22 and 80 of an IP with nmap and return the raw XML.
+
+    Raises:
+        RuntimeError: if nmap is not installed or exits with an error.
+    """
+    command = ["nmap", "-p", "22,80", ip, "-oX", "-"]
+
+    try:
+        result = subprocess.run(command, capture_output=True, text=True)
+    except FileNotFoundError as error:
+        raise RuntimeError("nmap is not installed or not in PATH") from error
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"nmap failed with code {result.returncode}: "
+            f"{result.stderr.strip()}"
+        )
+
+    return result.stdout
+
+
 if __name__ == "__main__":
     print(query_virustotal("1.2.3.4"))
     print(query_abuseipdb("1.2.3.4"))
+    print(run_nmap("127.0.0.1"))
