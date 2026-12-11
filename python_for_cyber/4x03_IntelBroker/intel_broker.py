@@ -14,6 +14,7 @@ CACHE_FILE = os.path.join(
 )
 CACHE_TTL = 3600  # seconds (1 hour)
 MAX_CONCURRENCY = 5
+UNAVAILABLE = {"error": "Unavailable"}
 
 
 def load_cache() -> dict:
@@ -52,44 +53,48 @@ def save_to_cache(service: str, ip: str, data: dict) -> None:
         print(f"Warning: cannot write cache: {error}", file=sys.stderr)
 
 
+def is_error(data: dict) -> bool:
+    """Return True if the data is an error result from a failed API."""
+    return not isinstance(data, dict) or "error" in data
+
+
 async def fetch_api(session, url: str) -> dict:
     """Send an async GET request and return the JSON payload.
+
+    Never raises on API problems (server down, timeout, HTTP error,
+    invalid JSON): it returns {"error": "Unavailable"} instead, so one
+    failing source does not stop the whole script.
 
     Args:
         session: an open aiohttp.ClientSession.
         url: the full URL to query.
-
-    Raises:
-        aiohttp.ClientConnectionError: if the server is unreachable.
-        aiohttp.ClientResponseError: if the status code is not 200.
-        asyncio.TimeoutError: if the server does not answer in time.
     """
     import aiohttp
 
     try:
         async with session.get(url) as response:
             if response.status != 200:
-                raise aiohttp.ClientResponseError(
-                    response.request_info,
-                    response.history,
-                    status=response.status,
-                    message=f"Unexpected status code {response.status}",
-                )
+                print(f"Warning: HTTP {response.status} from {url}",
+                      file=sys.stderr)
+                return dict(UNAVAILABLE)
             return await response.json()
-    except aiohttp.ClientConnectionError as error:
-        raise aiohttp.ClientConnectionError(
-            f"Could not connect to API at {url}"
-        ) from error
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
+        print(f"Warning: {url} failed: {error!r}", file=sys.stderr)
+        return dict(UNAVAILABLE)
 
 
 async def cached_fetch(session, service: str, ip: str) -> dict:
-    """Return cached data if fresh, otherwise query the API and cache it."""
+    """Return cached data if fresh, otherwise query the API and cache it.
+
+    Failed queries are never cached, so the next run tries again.
+    """
     cached = get_cached(service, ip)
     if cached is not None:
         return cached
 
     data = await fetch_api(session, f"{BASE_URL}/{service}/{ip}")
-    save_to_cache(service, ip, data)
+    if not is_error(data):
+        save_to_cache(service, ip, data)
     return data
 
 
@@ -122,6 +127,7 @@ async def gather_intel(ip: str, semaphore=None) -> list:
 
     Returns:
         A list of 3 dicts, in this order: [VirusTotal, Shodan, AbuseIPDB].
+        A failed source is {"error": "Unavailable"}.
     """
     import aiohttp
 
@@ -231,15 +237,31 @@ class TargetDossier:
 
     def summary(self) -> str:
         """Return a human-readable summary of the dossier."""
+        if is_error(self.vt_data):
+            vt_line = "Unavailable"
+        else:
+            vt_line = (f"score {self.vt_data.get('reputation_score')}, "
+                       f"malicious: {self.vt_data.get('malicious')}")
+
+        if is_error(self.shodan_data):
+            shodan_line = "Unavailable"
+        else:
+            shodan_line = (f"ports {self.shodan_data.get('ports')}, "
+                           f"os: {self.shodan_data.get('os')}")
+
+        if is_error(self.abuse_data):
+            abuse_line = "Unavailable"
+        else:
+            abuse_line = (
+                f"score {self.abuse_data.get('abuse_confidence_score')}, "
+                f"{self.abuse_data.get('reports')} reports"
+            )
+
         return "\n".join([
             f"=== Dossier for {self.ip} ===",
-            f"VirusTotal : score {self.vt_data.get('reputation_score')}, "
-            f"malicious: {self.vt_data.get('malicious')}",
-            f"Shodan     : ports {self.shodan_data.get('ports')}, "
-            f"os: {self.shodan_data.get('os')}",
-            f"AbuseIPDB  : score "
-            f"{self.abuse_data.get('abuse_confidence_score')}, "
-            f"{self.abuse_data.get('reports')} reports",
+            f"VirusTotal : {vt_line}",
+            f"Shodan     : {shodan_line}",
+            f"AbuseIPDB  : {abuse_line}",
             f"Open ports : {self.nmap_ports}",
         ])
 
@@ -259,15 +281,12 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     """Build and print the dossier, and save it if --output is given."""
-    import aiohttp
-
     args = parse_args()
     dossier = TargetDossier(args.ip)
 
     try:
         asyncio.run(dossier.collect())
-    except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError,
-            ET.ParseError) as error:
+    except (RuntimeError, ET.ParseError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
