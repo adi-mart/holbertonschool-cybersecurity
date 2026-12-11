@@ -2,11 +2,53 @@
 import argparse
 import asyncio
 import json
+import os
 import sys
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 BASE_URL = "http://localhost:5000"
+CACHE_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "cache.json"
+)
+CACHE_TTL = 3600  # seconds (1 hour)
+
+
+def load_cache() -> dict:
+    """Return the content of the cache file, or {} if missing or invalid."""
+    try:
+        with open(CACHE_FILE, "r", encoding="utf-8") as file:
+            cache = json.load(file)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return cache if isinstance(cache, dict) else {}
+
+
+def get_cached(service: str, ip: str):
+    """Return the cached data for (service, ip) if younger than 1 hour.
+
+    Returns:
+        The cached dict, or None if absent or expired.
+    """
+    entry = load_cache().get(f"{service}:{ip}")
+    try:
+        if time.time() - entry["timestamp"] < CACHE_TTL:
+            return entry["data"]
+    except (KeyError, TypeError):
+        pass
+    return None
+
+
+def save_to_cache(service: str, ip: str, data: dict) -> None:
+    """Store the data for (service, ip) in the cache with a timestamp."""
+    cache = load_cache()
+    cache[f"{service}:{ip}"] = {"timestamp": time.time(), "data": data}
+    try:
+        with open(CACHE_FILE, "w", encoding="utf-8") as file:
+            json.dump(cache, file, indent=2)
+    except OSError as error:
+        print(f"Warning: cannot write cache: {error}", file=sys.stderr)
 
 
 async def fetch_api(session, url: str) -> dict:
@@ -39,19 +81,30 @@ async def fetch_api(session, url: str) -> dict:
         ) from error
 
 
+async def cached_fetch(session, service: str, ip: str) -> dict:
+    """Return cached data if fresh, otherwise query the API and cache it."""
+    cached = get_cached(service, ip)
+    if cached is not None:
+        return cached
+
+    data = await fetch_api(session, f"{BASE_URL}/{service}/{ip}")
+    save_to_cache(service, ip, data)
+    return data
+
+
 async def query_virustotal(session, ip: str) -> dict:
-    """Query the mock VirusTotal API for an IP address."""
-    return await fetch_api(session, f"{BASE_URL}/virustotal/{ip}")
+    """Query the mock VirusTotal API for an IP address (cached)."""
+    return await cached_fetch(session, "virustotal", ip)
 
 
 async def query_shodan(session, ip: str) -> dict:
-    """Query the mock Shodan API for an IP address."""
-    return await fetch_api(session, f"{BASE_URL}/shodan/{ip}")
+    """Query the mock Shodan API for an IP address (cached)."""
+    return await cached_fetch(session, "shodan", ip)
 
 
 async def query_abuseipdb(session, ip: str) -> dict:
-    """Query the mock AbuseIPDB API for an IP address."""
-    return await fetch_api(session, f"{BASE_URL}/abuseipdb/{ip}")
+    """Query the mock AbuseIPDB API for an IP address (cached)."""
+    return await cached_fetch(session, "abuseipdb", ip)
 
 
 async def gather_intel(ip: str) -> list:

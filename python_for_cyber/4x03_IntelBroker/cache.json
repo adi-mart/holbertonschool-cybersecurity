@@ -1,0 +1,29 @@
+{
+  "shodan:127.0.0.1": {
+    "timestamp": 1796992754.877463,
+    "data": {
+      "ip": "127.0.0.1",
+      "ports": [
+        443
+      ],
+      "os": "Linux",
+      "isp": "CloudNet"
+    }
+  },
+  "virustotal:127.0.0.1": {
+    "timestamp": 1796992754.877821,
+    "data": {
+      "ip": "127.0.0.1",
+      "reputation_score": 8,
+      "malicious": true
+    }
+  },
+  "abuseipdb:127.0.0.1": {
+    "timestamp": 1796992754.877986,
+    "data": {
+      "ip": "127.0.0.1",
+      "abuse_confidence_score": 67,
+      "reports": 1
+    }
+  }
+}
