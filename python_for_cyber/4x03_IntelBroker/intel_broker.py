@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import asyncio
-import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -69,8 +68,11 @@ async def gather_intel(ip: str) -> list:
         )
 
 
-def run_nmap(ip: str) -> str:
-    """Scan ports 22 and 80 of an IP with nmap and return the raw XML.
+async def run_nmap(ip: str) -> str:
+    """Scan ports 22 and 80 of an IP with nmap, without blocking.
+
+    Returns:
+        The raw XML report written by nmap on stdout.
 
     Raises:
         RuntimeError: if nmap is not installed or exits with an error.
@@ -78,17 +80,23 @@ def run_nmap(ip: str) -> str:
     command = ["nmap", "-p", "22,80", ip, "-oX", "-"]
 
     try:
-        result = subprocess.run(command, capture_output=True, text=True)
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
     except FileNotFoundError as error:
         raise RuntimeError("nmap is not installed or not in PATH") from error
 
-    if result.returncode != 0:
+    stdout, stderr = await process.communicate()
+
+    if process.returncode != 0:
         raise RuntimeError(
-            f"nmap failed with code {result.returncode}: "
-            f"{result.stderr.strip()}"
+            f"nmap failed with code {process.returncode}: "
+            f"{stderr.decode().strip()}"
         )
 
-    return result.stdout
+    return stdout.decode()
 
 
 def parse_nmap_xml(xml_data: str) -> list:
@@ -119,14 +127,17 @@ class TargetDossier:
         self.nmap_ports = nmap_ports if nmap_ports is not None else []
 
     async def collect(self) -> None:
-        """Run the three queries one after the other and store results."""
+        """Run VirusTotal, AbuseIPDB and nmap at the same time."""
         import aiohttp
 
         timeout = aiohttp.ClientTimeout(total=5)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            self.vt_data = await query_virustotal(session, self.ip)
-            self.abuse_data = await query_abuseipdb(session, self.ip)
-        self.nmap_ports = parse_nmap_xml(run_nmap(self.ip))
+            self.vt_data, self.abuse_data, xml_data = await asyncio.gather(
+                query_virustotal(session, self.ip),
+                query_abuseipdb(session, self.ip),
+                run_nmap(self.ip),
+            )
+        self.nmap_ports = parse_nmap_xml(xml_data)
 
     def summary(self) -> str:
         """Return a human-readable summary of the dossier."""
