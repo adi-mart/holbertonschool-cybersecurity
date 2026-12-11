@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
+import argparse
 import asyncio
+import json
 import sys
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 
 BASE_URL = "http://localhost:5000"
 
@@ -120,24 +123,51 @@ class TargetDossier:
     """Gather and store intelligence about a single IP address."""
 
     def __init__(self, ip: str = None, vt_data: dict = None,
-                 abuse_data: dict = None, nmap_ports: list = None):
+                 abuse_data: dict = None, nmap_ports: list = None,
+                 shodan_data: dict = None):
         self.ip = ip
         self.vt_data = vt_data if vt_data is not None else {}
         self.abuse_data = abuse_data if abuse_data is not None else {}
         self.nmap_ports = nmap_ports if nmap_ports is not None else []
+        self.shodan_data = shodan_data if shodan_data is not None else {}
 
     async def collect(self) -> None:
-        """Run VirusTotal, AbuseIPDB and nmap at the same time."""
+        """Run VirusTotal, Shodan, AbuseIPDB and nmap at the same time."""
         import aiohttp
 
         timeout = aiohttp.ClientTimeout(total=5)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            self.vt_data, self.abuse_data, xml_data = await asyncio.gather(
+            results = await asyncio.gather(
                 query_virustotal(session, self.ip),
+                query_shodan(session, self.ip),
                 query_abuseipdb(session, self.ip),
                 run_nmap(self.ip),
             )
+        self.vt_data, self.shodan_data, self.abuse_data, xml_data = results
         self.nmap_ports = parse_nmap_xml(xml_data)
+
+    def to_dict(self) -> dict:
+        """Return the dossier as a JSON-serializable dictionary."""
+        return {
+            "target": self.ip,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "intelligence": {
+                "virustotal": self.vt_data,
+                "shodan": self.shodan_data,
+                "abuseipdb": self.abuse_data,
+                "nmap_open_ports": self.nmap_ports,
+            },
+        }
+
+    def save_json(self, path: str) -> None:
+        """Write the dossier to a JSON file.
+
+        Raises:
+            OSError: if the file cannot be written.
+        """
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(self.to_dict(), file, indent=2)
+            file.write("\n")
 
     def summary(self) -> str:
         """Return a human-readable summary of the dossier."""
@@ -145,6 +175,8 @@ class TargetDossier:
             f"=== Dossier for {self.ip} ===",
             f"VirusTotal : score {self.vt_data.get('reputation_score')}, "
             f"malicious: {self.vt_data.get('malicious')}",
+            f"Shodan     : ports {self.shodan_data.get('ports')}, "
+            f"os: {self.shodan_data.get('os')}",
             f"AbuseIPDB  : score "
             f"{self.abuse_data.get('abuse_confidence_score')}, "
             f"{self.abuse_data.get('reports')} reports",
@@ -152,15 +184,25 @@ class TargetDossier:
         ])
 
 
+def parse_args() -> argparse.Namespace:
+    """Parse the command-line arguments."""
+    parser = argparse.ArgumentParser(
+        description="Build a threat-intelligence dossier for an IP address."
+    )
+    parser.add_argument("ip", help="IP address to investigate")
+    parser.add_argument(
+        "-o", "--output",
+        help="path of the JSON report to write (e.g. report.json)"
+    )
+    return parser.parse_args()
+
+
 def main() -> int:
-    """Build and print the dossier for the IP given on the command line."""
+    """Build and print the dossier, and save it if --output is given."""
     import aiohttp
 
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} <IP>", file=sys.stderr)
-        return 1
-
-    dossier = TargetDossier(sys.argv[1])
+    args = parse_args()
+    dossier = TargetDossier(args.ip)
 
     try:
         asyncio.run(dossier.collect())
@@ -170,6 +212,16 @@ def main() -> int:
         return 1
 
     print(dossier.summary())
+
+    if args.output:
+        try:
+            dossier.save_json(args.output)
+        except OSError as error:
+            print(f"Error: cannot write {args.output}: {error}",
+                  file=sys.stderr)
+            return 1
+        print(f"Report saved to {args.output}")
+
     return 0
 
 
