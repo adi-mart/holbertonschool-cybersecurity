@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import subprocess
+import xml.etree.ElementTree as ET
 import requests
 
 BASE_URL = "http://localhost:5000"
@@ -67,7 +68,24 @@ def run_nmap(ip: str) -> str:
     return result.stdout
 
 
+def parse_nmap_xml(xml_data: str) -> list:
+    """Return the list of open ports found in an nmap XML report.
+
+    Raises:
+        xml.etree.ElementTree.ParseError: if the XML is invalid.
+    """
+    root = ET.fromstring(xml_data)
+    open_ports = []
+
+    for port in root.findall("host/ports/port"):
+        state = port.find("state")
+        if state is not None and state.get("state") == "open":
+            open_ports.append(int(port.get("portid")))
+
+    return open_ports
+
+
 if __name__ == "__main__":
     print(query_virustotal("1.2.3.4"))
     print(query_abuseipdb("1.2.3.4"))
-    print(run_nmap("127.0.0.1"))
+    print(parse_nmap_xml(run_nmap("127.0.0.1")))
