@@ -15,6 +15,13 @@ CACHE_FILE = os.path.join(
 CACHE_TTL = 3600  # seconds (1 hour)
 MAX_CONCURRENCY = 5
 UNAVAILABLE = {"error": "Unavailable"}
+VERBOSE = False
+
+
+def log(message: str) -> None:
+    """Print a status message, only in verbose mode."""
+    if VERBOSE:
+        print(message, flush=True)
 
 
 def load_cache() -> dict:
@@ -90,6 +97,7 @@ async def cached_fetch(session, service: str, ip: str) -> dict:
     """
     cached = get_cached(service, ip)
     if cached is not None:
+        log(f"[+] {service}: using cached data")
         return cached
 
     data = await fetch_api(session, f"{BASE_URL}/{service}/{ip}")
@@ -100,16 +108,19 @@ async def cached_fetch(session, service: str, ip: str) -> dict:
 
 async def query_virustotal(session, ip: str) -> dict:
     """Query the mock VirusTotal API for an IP address (cached)."""
+    log("[+] Querying VirusTotal...")
     return await cached_fetch(session, "virustotal", ip)
 
 
 async def query_shodan(session, ip: str) -> dict:
     """Query the mock Shodan API for an IP address (cached)."""
+    log("[+] Querying Shodan...")
     return await cached_fetch(session, "shodan", ip)
 
 
 async def query_abuseipdb(session, ip: str) -> dict:
     """Query the mock AbuseIPDB API for an IP address (cached)."""
+    log("[+] Querying AbuseIPDB...")
     return await cached_fetch(session, "abuseipdb", ip)
 
 
@@ -153,6 +164,7 @@ async def run_nmap(ip: str) -> str:
         RuntimeError: if nmap is not installed or exits with an error.
     """
     command = ["nmap", "-p", "22,80", ip, "-oX", "-"]
+    log("[+] Running Nmap...")
 
     try:
         process = await asyncio.create_subprocess_exec(
@@ -171,6 +183,7 @@ async def run_nmap(ip: str) -> str:
             f"{stderr.decode().strip()}"
         )
 
+    log("[+] Nmap finished.")
     return stdout.decode()
 
 
@@ -276,12 +289,19 @@ def parse_args() -> argparse.Namespace:
         "-o", "--output",
         help="path of the JSON report to write (e.g. report.json)"
     )
+    parser.add_argument(
+        "-v", "--verbose", action="store_true",
+        help="print status messages while the tool is running"
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     """Build and print the dossier, and save it if --output is given."""
+    global VERBOSE
+
     args = parse_args()
+    VERBOSE = args.verbose
     dossier = TargetDossier(args.ip)
 
     try:
@@ -299,7 +319,7 @@ def main() -> int:
             print(f"Error: cannot write {args.output}: {error}",
                   file=sys.stderr)
             return 1
-        print(f"Report saved to {args.output}")
+        print("[SUCCESS] Report generated.")
 
     return 0
 
