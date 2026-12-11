@@ -42,9 +42,31 @@ async def query_virustotal(session, ip: str) -> dict:
     return await fetch_api(session, f"{BASE_URL}/virustotal/{ip}")
 
 
+async def query_shodan(session, ip: str) -> dict:
+    """Query the mock Shodan API for an IP address."""
+    return await fetch_api(session, f"{BASE_URL}/shodan/{ip}")
+
+
 async def query_abuseipdb(session, ip: str) -> dict:
     """Query the mock AbuseIPDB API for an IP address."""
     return await fetch_api(session, f"{BASE_URL}/abuseipdb/{ip}")
+
+
+async def gather_intel(ip: str) -> list:
+    """Query VirusTotal, Shodan and AbuseIPDB at the same time.
+
+    Returns:
+        A list of 3 dicts, in this order: [VirusTotal, Shodan, AbuseIPDB].
+    """
+    import aiohttp
+
+    timeout = aiohttp.ClientTimeout(total=5)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        return await asyncio.gather(
+            query_virustotal(session, ip),
+            query_shodan(session, ip),
+            query_abuseipdb(session, ip),
+        )
 
 
 def run_nmap(ip: str) -> str:
