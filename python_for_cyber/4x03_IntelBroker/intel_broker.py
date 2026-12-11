@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import asyncio
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -6,46 +7,44 @@ import xml.etree.ElementTree as ET
 BASE_URL = "http://localhost:5000"
 
 
-def _query(service: str, ip: str) -> dict:
-    """Send a GET request to the mock API and return the JSON payload.
+async def fetch_api(session, url: str) -> dict:
+    """Send an async GET request and return the JSON payload.
+
+    Args:
+        session: an open aiohttp.ClientSession.
+        url: the full URL to query.
 
     Raises:
-        requests.exceptions.ConnectionError: if the server is unreachable.
-        requests.exceptions.Timeout: if the server does not answer in time.
-        requests.HTTPError: if the status code is not 200.
+        aiohttp.ClientConnectionError: if the server is unreachable.
+        aiohttp.ClientResponseError: if the status code is not 200.
+        asyncio.TimeoutError: if the server does not answer in time.
     """
-    import requests
-
-    url = f"{BASE_URL}/{service}/{ip}"
+    import aiohttp
 
     try:
-        response = requests.get(url, timeout=5)
-    except requests.exceptions.ConnectionError as error:
-        raise requests.exceptions.ConnectionError(
-            f"Could not connect to {service} API at {url}"
+        async with session.get(url) as response:
+            if response.status != 200:
+                raise aiohttp.ClientResponseError(
+                    response.request_info,
+                    response.history,
+                    status=response.status,
+                    message=f"Unexpected status code {response.status}",
+                )
+            return await response.json()
+    except aiohttp.ClientConnectionError as error:
+        raise aiohttp.ClientConnectionError(
+            f"Could not connect to API at {url}"
         ) from error
-    except requests.exceptions.Timeout as error:
-        raise requests.exceptions.Timeout(
-            f"{service} API at {url} did not respond in time"
-        ) from error
-
-    if response.status_code != 200:
-        raise requests.HTTPError(
-            f"Unexpected status code {response.status_code} from {url}",
-            response=response,
-        )
-
-    return response.json()
 
 
-def query_virustotal(ip: str) -> dict:
+async def query_virustotal(session, ip: str) -> dict:
     """Query the mock VirusTotal API for an IP address."""
-    return _query("virustotal", ip)
+    return await fetch_api(session, f"{BASE_URL}/virustotal/{ip}")
 
 
-def query_abuseipdb(ip: str) -> dict:
+async def query_abuseipdb(session, ip: str) -> dict:
     """Query the mock AbuseIPDB API for an IP address."""
-    return _query("abuseipdb", ip)
+    return await fetch_api(session, f"{BASE_URL}/abuseipdb/{ip}")
 
 
 def run_nmap(ip: str) -> str:
@@ -97,10 +96,14 @@ class TargetDossier:
         self.abuse_data = abuse_data if abuse_data is not None else {}
         self.nmap_ports = nmap_ports if nmap_ports is not None else []
 
-    def collect(self) -> None:
-        """Run the three queries sequentially and store the results."""
-        self.vt_data = query_virustotal(self.ip)
-        self.abuse_data = query_abuseipdb(self.ip)
+    async def collect(self) -> None:
+        """Run the three queries one after the other and store results."""
+        import aiohttp
+
+        timeout = aiohttp.ClientTimeout(total=5)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            self.vt_data = await query_virustotal(session, self.ip)
+            self.abuse_data = await query_abuseipdb(session, self.ip)
         self.nmap_ports = parse_nmap_xml(run_nmap(self.ip))
 
     def summary(self) -> str:
@@ -118,7 +121,7 @@ class TargetDossier:
 
 def main() -> int:
     """Build and print the dossier for the IP given on the command line."""
-    import requests
+    import aiohttp
 
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <IP>", file=sys.stderr)
@@ -127,8 +130,8 @@ def main() -> int:
     dossier = TargetDossier(sys.argv[1])
 
     try:
-        dossier.collect()
-    except (requests.exceptions.RequestException, RuntimeError,
+        asyncio.run(dossier.collect())
+    except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError,
             ET.ParseError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
