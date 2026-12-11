@@ -13,6 +13,7 @@ CACHE_FILE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cache.json"
 )
 CACHE_TTL = 3600  # seconds (1 hour)
+MAX_CONCURRENCY = 5
 
 
 def load_cache() -> dict:
@@ -107,20 +108,32 @@ async def query_abuseipdb(session, ip: str) -> dict:
     return await cached_fetch(session, "abuseipdb", ip)
 
 
-async def gather_intel(ip: str) -> list:
+async def _limited(semaphore, coroutine):
+    """Run a coroutine once the semaphore lets it start."""
+    async with semaphore:
+        return await coroutine
+
+
+async def gather_intel(ip: str, semaphore=None) -> list:
     """Query VirusTotal, Shodan and AbuseIPDB at the same time.
+
+    At most MAX_CONCURRENCY (5) requests run in parallel. Pass the same
+    semaphore to several calls to share that limit between them.
 
     Returns:
         A list of 3 dicts, in this order: [VirusTotal, Shodan, AbuseIPDB].
     """
     import aiohttp
 
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+
     timeout = aiohttp.ClientTimeout(total=5)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         return await asyncio.gather(
-            query_virustotal(session, ip),
-            query_shodan(session, ip),
-            query_abuseipdb(session, ip),
+            _limited(semaphore, query_virustotal(session, ip)),
+            _limited(semaphore, query_shodan(session, ip)),
+            _limited(semaphore, query_abuseipdb(session, ip)),
         )
 
 
@@ -185,18 +198,12 @@ class TargetDossier:
         self.shodan_data = shodan_data if shodan_data is not None else {}
 
     async def collect(self) -> None:
-        """Run VirusTotal, Shodan, AbuseIPDB and nmap at the same time."""
-        import aiohttp
-
-        timeout = aiohttp.ClientTimeout(total=5)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            results = await asyncio.gather(
-                query_virustotal(session, self.ip),
-                query_shodan(session, self.ip),
-                query_abuseipdb(session, self.ip),
-                run_nmap(self.ip),
-            )
-        self.vt_data, self.shodan_data, self.abuse_data, xml_data = results
+        """Run the three APIs (rate limited) and nmap at the same time."""
+        intel, xml_data = await asyncio.gather(
+            gather_intel(self.ip),
+            run_nmap(self.ip),
+        )
+        self.vt_data, self.shodan_data, self.abuse_data = intel
         self.nmap_ports = parse_nmap_xml(xml_data)
 
     def to_dict(self) -> dict:
