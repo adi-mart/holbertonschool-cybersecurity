@@ -2,7 +2,6 @@
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-import requests
 
 BASE_URL = "http://localhost:5000"
 
@@ -15,6 +14,8 @@ def _query(service: str, ip: str) -> dict:
         requests.exceptions.Timeout: if the server does not answer in time.
         requests.HTTPError: if the status code is not 200.
     """
+    import requests
+
     url = f"{BASE_URL}/{service}/{ip}"
 
     try:
@@ -89,7 +90,7 @@ def parse_nmap_xml(xml_data: str) -> list:
 class TargetDossier:
     """Gather and store intelligence about a single IP address."""
 
-    def __init__(self, ip: str, vt_data: dict = None,
+    def __init__(self, ip: str = None, vt_data: dict = None,
                  abuse_data: dict = None, nmap_ports: list = None):
         self.ip = ip
         self.vt_data = vt_data if vt_data is not None else {}
@@ -117,6 +118,8 @@ class TargetDossier:
 
 def main() -> int:
     """Build and print the dossier for the IP given on the command line."""
+    import requests
+
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <IP>", file=sys.stderr)
         return 1
