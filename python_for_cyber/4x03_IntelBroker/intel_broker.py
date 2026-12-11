@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 import requests
 
@@ -85,7 +86,52 @@ def parse_nmap_xml(xml_data: str) -> list:
     return open_ports
 
 
+class TargetDossier:
+    """Gather and store intelligence about a single IP address."""
+
+    def __init__(self, ip: str):
+        self.ip = ip
+        self.vt_data = {}
+        self.abuse_data = {}
+        self.nmap_ports = []
+
+    def collect(self) -> None:
+        """Run the three queries sequentially and store the results."""
+        self.vt_data = query_virustotal(self.ip)
+        self.abuse_data = query_abuseipdb(self.ip)
+        self.nmap_ports = parse_nmap_xml(run_nmap(self.ip))
+
+    def summary(self) -> str:
+        """Return a human-readable summary of the dossier."""
+        return "\n".join([
+            f"=== Dossier for {self.ip} ===",
+            f"VirusTotal : score {self.vt_data.get('reputation_score')}, "
+            f"malicious: {self.vt_data.get('malicious')}",
+            f"AbuseIPDB  : score "
+            f"{self.abuse_data.get('abuse_confidence_score')}, "
+            f"{self.abuse_data.get('reports')} reports",
+            f"Open ports : {self.nmap_ports}",
+        ])
+
+
+def main() -> int:
+    """Build and print the dossier for the IP given on the command line."""
+    if len(sys.argv) != 2:
+        print(f"Usage: {sys.argv[0]} <IP>", file=sys.stderr)
+        return 1
+
+    dossier = TargetDossier(sys.argv[1])
+
+    try:
+        dossier.collect()
+    except (requests.exceptions.RequestException, RuntimeError,
+            ET.ParseError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+
+    print(dossier.summary())
+    return 0
+
+
 if __name__ == "__main__":
-    print(query_virustotal("1.2.3.4"))
-    print(query_abuseipdb("1.2.3.4"))
-    print(parse_nmap_xml(run_nmap("127.0.0.1")))
+    sys.exit(main())
