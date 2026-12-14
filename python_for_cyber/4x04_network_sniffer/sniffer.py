@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
+"""Simple network sniffer built on Scapy."""
 import argparse
 from scapy.all import sniff
+
+try:
+    from scapy.all import PcapWriter, hexdump
+except ImportError:
+    PcapWriter = None
+    hexdump = None
 
 
 class Sniffer:
@@ -14,8 +21,6 @@ class Sniffer:
 
         self.writer = None
         if self.output_file:
-            from scapy.all import PcapWriter
-
             self.writer = PcapWriter(
                 self.output_file,
                 append=True,
@@ -73,8 +78,6 @@ class Sniffer:
             print(packet.summary())
 
         if self.verbose:
-            from scapy.all import hexdump
-
             hexdump(packet)
 
 
