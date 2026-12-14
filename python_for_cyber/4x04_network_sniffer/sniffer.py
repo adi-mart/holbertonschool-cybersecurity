@@ -1,9 +1,74 @@
 #!/usr/bin/env python3
-from scapy.all import sniff
 import argparse
+from scapy.all import sniff, hexdump
+from scapy.utils import PcapWriter
+
+
+class Sniffer:
+    """Capture, analyse and save network packets."""
+
+    def __init__(self, interface, filter_str, output_file, verbose=False):
+        self.interface = interface
+        self.filter_str = filter_str
+        self.output_file = output_file
+        self.verbose = verbose
+
+        self.writer = None
+        if self.output_file:
+            self.writer = PcapWriter(
+                self.output_file,
+                append=True,
+                sync=False
+            )
+
+    def start(self):
+        """Start packet capture."""
+        try:
+            sniff(
+                iface=self.interface,
+                filter=self.filter_str,
+                prn=self._process_packet,
+                store=False
+            )
+        except KeyboardInterrupt:
+            print("[INFO] Stopping capture...")
+        finally:
+            if self.writer:
+                self.writer.close()
+
+    def _process_packet(self, packet):
+        """Process, display and optionally save a packet."""
+        if self.writer:
+            self.writer.write(packet)
+
+        if packet.haslayer("IP"):
+            src = packet["IP"].src
+            dst = packet["IP"].dst
+
+            if packet.haslayer("TCP"):
+                sport = packet["TCP"].sport
+                dport = packet["TCP"].dport
+                flags = packet["TCP"].flags
+                print(
+                    f"[TCP] {src}:{sport} -> {dst}:{dport} "
+                    f"| Flags: {flags}"
+                )
+
+            elif packet.haslayer("UDP"):
+                print(f"[UDP] {src} -> {dst}")
+
+            elif packet.haslayer("ICMP"):
+                print(f"[ICMP] {src} -> {dst}")
+
+        else:
+            print(packet.summary())
+
+        if self.verbose:
+            hexdump(packet)
 
 
 def parse_args() -> argparse.Namespace:
+    """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
         description="A simple network sniffer"
     )
@@ -15,6 +80,7 @@ def parse_args() -> argparse.Namespace:
 
     parser.add_argument(
         "-f", "--filter",
+        dest="filter_str",
         help="BPF filter to apply"
     )
 
@@ -32,54 +98,18 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def packet_handler(packet):
-    if packet.haslayer("IP"):
-        src = packet["IP"].src
-        dst = packet["IP"].dst
-
-        if packet.haslayer("TCP"):
-            sport = packet["TCP"].sport
-            dport = packet["TCP"].dport
-            flags = packet["TCP"].flags
-            print(f"[TCP] {src}:{sport} -> {dst}:{dport} | Flags: {flags}")
-        elif packet.haslayer("UDP"):
-            print(f"[UDP] {src} -> {dst}")
-        elif packet.haslayer("ICMP"):
-            print(f"[ICMP] {src} -> {dst}")
-
-
 def main():
+    """Initialize and start the sniffer."""
     args = parse_args()
-    writer = None
 
-    if args.write:
-        from scapy.utils import PcapWriter
+    sniffer = Sniffer(
+        interface=args.interface,
+        filter_str=args.filter_str,
+        output_file=args.write,
+        verbose=args.verbose
+    )
 
-        writer = PcapWriter(args.write, append=True, sync=False)
-
-    if args.verbose:
-        from scapy.all import hexdump
-
-    def handle(packet):
-        if writer:
-            writer.write(packet)
-        if callable(getattr(packet, "haslayer", None)):
-            packet_handler(packet)
-        if args.verbose:
-            hexdump(packet)
-
-    try:
-        sniff(
-            iface=args.interface,
-            filter=args.filter,
-            prn=handle,
-            store=False
-        )
-    except KeyboardInterrupt:
-        print("[INFO] Stopping capture...")
-    finally:
-        if writer:
-            writer.close()
+    sniffer.start()
 
 
 if __name__ == "__main__":
