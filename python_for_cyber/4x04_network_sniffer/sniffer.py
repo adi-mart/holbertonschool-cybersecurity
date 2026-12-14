@@ -188,6 +188,7 @@ class Sniffer:
 
         if self.writer:
             self.writer.write(packet)
+
         self.payload_searcher.search_payload(packet, self.search)
 
         if self._has_layer(packet, IP):
