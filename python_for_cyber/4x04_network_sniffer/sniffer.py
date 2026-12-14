@@ -34,17 +34,15 @@ class PacketProcessor:
         if not search:
             return False
 
-        haslayer = getattr(packet, "haslayer", None)
-        if not callable(haslayer):
-            return False
-
-        try:
-            if not haslayer(Raw):
-                return False
-        except TypeError:
-            return False
-
         raw = self._get_layer(packet, Raw)
+
+        if raw is None:
+            payload_layer = getattr(packet, "payload", None)
+            raw = payload_layer
+
+        if raw is None:
+            return False
+
         load = getattr(raw, "load", b"")
 
         if isinstance(load, bytes):
@@ -55,6 +53,7 @@ class PacketProcessor:
         if search in payload:
             print("[ALERT] Payload Match found!")
             return True
+
         return False
 
 
