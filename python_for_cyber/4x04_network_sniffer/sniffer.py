@@ -14,7 +14,7 @@ class Sniffer:
 
         self.writer = None
         if self.output_file:
-            from scapy.utils import PcapWriter
+            from scapy.all import PcapWriter
 
             self.writer = PcapWriter(
                 self.output_file,
@@ -38,6 +38,7 @@ class Sniffer:
                 self.writer.close()
 
     def _has_layer(self, packet, layer):
+        """Return True if the packet contains the given layer."""
         haslayer = getattr(packet, "haslayer", None)
         if not callable(haslayer):
             return False
@@ -64,13 +65,10 @@ class Sniffer:
                     f"[TCP] {src}:{sport} -> {dst}:{dport} "
                     f"| Flags: {flags}"
                 )
-
             elif self._has_layer(packet, "UDP"):
                 print(f"[UDP] {src} -> {dst}")
-
             elif self._has_layer(packet, "ICMP"):
                 print(f"[ICMP] {src} -> {dst}")
-
         else:
             print(packet.summary())
 
