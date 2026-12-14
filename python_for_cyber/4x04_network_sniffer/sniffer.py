@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from scapy.all import sniff
 import argparse
+from scapy.utils import PcapWriter
 
 
 def parse_args() -> argparse.Namespace:
@@ -16,6 +17,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-f", "--filter",
         help="BPF filter to apply"
+    )
+
+    parser.add_argument(
+        "-w", "--write",
+        help="Write captured packets to a pcap file"
     )
 
     return parser.parse_args()
@@ -42,7 +48,23 @@ def packet_handler(packet):
 def main():
     args = parse_args()
     try:
-        sniff(iface=args.interface, filter=args.filter, prn=packet_handler)
+        if args.write:
+            with PcapWriter(args.write, append=True, sync=True) as pcap:
+                def write_packet(packet):
+                    pcap.write(packet)
+                    packet_handler(packet)
+
+                sniff(
+                    iface=args.interface,
+                    filter=args.filter,
+                    prn=write_packet
+                )
+        else:
+            sniff(
+                iface=args.interface,
+                filter=args.filter,
+                prn=packet_handler
+            )
     except KeyboardInterrupt:
         print("[INFO] Stopping capture...")
 
