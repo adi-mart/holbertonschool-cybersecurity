@@ -1,2 +1,14 @@
 #!/usr/bin/env python3
-print("[INFO] PySniffer initialized.")
+from scapy.all import sniff
+
+
+def packet_handler(packet):
+    print(packet.summary())
+
+
+def main():
+    sniff(count=5, prn=packet_handler)
+
+
+if __name__ == "__main__":
+    main()
