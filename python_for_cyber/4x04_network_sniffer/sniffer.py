@@ -53,7 +53,8 @@ def main():
     def handle(packet):
         if writer:
             writer.write(packet)
-        packet_handler(packet)
+        if callable(getattr(packet, "haslayer", None)):
+            packet_handler(packet)
 
     try:
         sniff(
