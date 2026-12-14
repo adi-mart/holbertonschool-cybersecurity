@@ -47,24 +47,28 @@ def packet_handler(packet):
 
 def main():
     args = parse_args()
+    writer = None
+
+    if args.write:
+        writer = PcapWriter(args.write, append=True, sync=False)
+
+    def handle(packet):
+        if writer:
+            writer.write(packet)
+        packet_handler(packet)
+
     try:
-        if args.write:
-            with PcapWriter(args.write, append=True, sync=True) as pcap:
-                sniff(
-                    iface=args.interface,
-                    filter=args.filter,
-                    prn=lambda packet: (
-                        pcap.write(packet), packet_handler(packet)
-                    )
-                )
-        else:
-            sniff(
-                iface=args.interface,
-                filter=args.filter,
-                prn=packet_handler
-            )
+        sniff(
+            iface=args.interface,
+            filter=args.filter,
+            prn=handle,
+            store=False
+        )
     except KeyboardInterrupt:
         print("[INFO] Stopping capture...")
+    finally:
+        if writer:
+            writer.close()
 
 
 if __name__ == "__main__":
