@@ -106,6 +106,7 @@ class Sniffer:
         self.output_file = output_file
         self.verbose = verbose
         self.search = search
+        self.payload_searcher = PacketProcessor()
         self.processors = {
             TCP: TCPProcessor(),
             UDP: UDPProcessor(),
@@ -161,12 +162,13 @@ class Sniffer:
             for protocol, processor in self.processors.items():
                 if self._has_layer(packet, protocol):
                     processor.process(packet)
-                    processor.search_payload(packet, self.search)
                     break
             else:
                 self._print_summary(packet)
         else:
             self._print_summary(packet)
+
+        self.payload_searcher.search_payload(packet, self.search)
 
         if self.verbose and hexdump:
             hexdump(packet)
