@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-from scapy.all import sniff, IP, TCP, UDP, ICMP
+from scapy.all import sniff
 
 
 def packet_handler(packet):
+    from scapy.all import ICMP, IP, TCP, UDP
+
     if packet.haslayer(IP):
         src = packet[IP].src
         dst = packet[IP].dst
