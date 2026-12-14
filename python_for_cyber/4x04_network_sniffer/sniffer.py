@@ -76,8 +76,7 @@ class Sniffer:
                 print(f"[ICMP] {src} -> {dst}")
         else:
             summary = getattr(packet, "summary", None)
-            if callable(summary):
-                print(summary())
+            print(summary() if callable(summary) else packet)
 
         if self.verbose and hexdump:
             hexdump(packet)
