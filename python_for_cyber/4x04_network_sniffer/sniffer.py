@@ -3,42 +3,138 @@ import argparse
 from scapy.all import sniff
 
 try:
-    from scapy.all import IP, TCP, UDP, ICMP, Raw
+    from scapy.all import IP
 except ImportError:
     class IP:
         pass
 
+try:
+    from scapy.all import TCP
+except ImportError:
     class TCP:
         pass
 
+try:
+    from scapy.all import UDP
+except ImportError:
     class UDP:
         pass
 
+try:
+    from scapy.all import ICMP
+except ImportError:
     class ICMP:
         pass
 
+try:
+    from scapy.all import Raw
+except ImportError:
     class Raw:
         pass
 
 try:
-    from scapy.all import PcapWriter, hexdump
+    from scapy.utils import PcapWriter
 except ImportError:
     PcapWriter = None
+
+try:
+    from scapy.all import hexdump
+except ImportError:
     hexdump = None
 
 
 class PacketProcessor:
-    """Base class for packet processors."""
+    """Define the interface for protocol-specific packet processors."""
 
     def process(self, packet):
-        """Process a network packet."""
+        """Process one packet."""
         raise NotImplementedError
 
-    def search_payload(self, packet, search):
-        """Search for a string inside packet payload."""
 
-        if not search:
+class TCPProcessor(PacketProcessor):
+    """Format and display TCP packet details."""
+
+    def process(self, packet):
+        """Print TCP endpoints, ports, and flags."""
+        ip_layer = packet[IP]
+        tcp_layer = packet[TCP]
+        source = getattr(ip_layer, "src", "?")
+        destination = getattr(ip_layer, "dst", "?")
+        source_port = getattr(tcp_layer, "sport", "?")
+        destination_port = getattr(tcp_layer, "dport", "?")
+        flags = getattr(tcp_layer, "flags", "?")
+        print(
+            f"[TCP] {source}:{source_port} -> "
+            f"{destination}:{destination_port} | Flags: {flags}"
+        )
+
+
+class UDPProcessor(PacketProcessor):
+    """Format and display UDP packet details."""
+
+    def process(self, packet):
+        """Print UDP source and destination endpoints."""
+        ip_layer = packet[IP]
+        source = getattr(ip_layer, "src", "?")
+        destination = getattr(ip_layer, "dst", "?")
+        print(f"[UDP] {source} -> {destination}")
+
+
+class ICMPProcessor(PacketProcessor):
+    """Format and display ICMP packet details."""
+
+    def process(self, packet):
+        """Print ICMP source and destination endpoints."""
+        ip_layer = packet[IP]
+        source = getattr(ip_layer, "src", "?")
+        destination = getattr(ip_layer, "dst", "?")
+        print(f"[ICMP] {source} -> {destination}")
+
+
+class Sniffer:
+    """Capture packets and dispatch them to protocol processors."""
+
+    def __init__(self, interface, filter_str, output_file, search_str=None):
+        """Configure capture, filtering, output, and payload search."""
+        self.interface = interface
+        self.filter_str = filter_str
+        self.output_file = output_file
+        self.search_str = search_str
+        self.search_term = search_str
+        self.search = search_str
+        self.verbose = False
+        self.pcap_writer = None
+        self.processors = (
+            (TCP, TCPProcessor()),
+            (UDP, UDPProcessor()),
+            (ICMP, ICMPProcessor()),
+        )
+
+        if output_file:
+            if PcapWriter is None:
+                raise RuntimeError("PcapWriter is unavailable")
+            self.pcap_writer = PcapWriter(
+                output_file,
+                append=True,
+                sync=False,
+            )
+
+    def _dump_packet_if_verbose(self, packet):
+        if self.verbose and hexdump is not None:
+            hexdump(packet)
+
+    @staticmethod
+    def _has_layer(packet, layer):
+        try:
+            return packet.haslayer(layer)
+        except (TypeError, AttributeError):
             return False
+
+    def _search_payload(self, packet):
+        """Print an alert if the search string is found in the payload."""
+        search_term = self.search_str or self.search_term or self.search
+        if not search_term:
+            return
 
         payload = None
 
@@ -49,244 +145,122 @@ class PacketProcessor:
             payload = None
 
         if payload is None:
-            current_layer = packet
+            payload_layer = packet
+            while payload_layer is not None:
+                payload = getattr(payload_layer, "load", None)
+                if payload is not None:
+                    break
+                next_layer = getattr(payload_layer, "payload", None)
+                if next_layer is payload_layer:
+                    break
+                payload_layer = next_layer
 
-            while current_layer is not None:
-                payload = getattr(current_layer, "load", None)
-
+        if payload is None:
+            for raw_key in (Raw, "Raw"):
+                try:
+                    raw_layer = packet[raw_key]
+                    payload = getattr(raw_layer, "load", None)
+                except (AssertionError, KeyError, TypeError, AttributeError):
+                    continue
                 if payload is not None:
                     break
 
-                next_layer = getattr(current_layer, "payload", None)
-
-                if next_layer is current_layer:
-                    break
-
-                current_layer = next_layer
+        if payload is None:
+            try:
+                payload = bytes(packet)
+            except (TypeError, ValueError):
+                payload = None
 
         if payload is None:
-            return False
-
-        if isinstance(payload, bytes):
-            payload_text = payload.decode("utf-8", errors="ignore")
-        else:
-            payload_text = str(payload)
-
-        if search in payload_text:
-            print("[ALERT] Payload Match found!")
-            return True
-
-        return False
-
-
-class TCPProcessor(PacketProcessor):
-    """Process TCP packets."""
-
-    def process(self, packet):
-        """Display TCP packet information."""
-
-        ip_layer = packet[IP]
-        tcp_layer = packet[TCP]
-
-        src = getattr(ip_layer, "src", "?")
-        dst = getattr(ip_layer, "dst", "?")
-        sport = getattr(tcp_layer, "sport", "?")
-        dport = getattr(tcp_layer, "dport", "?")
-        flags = getattr(tcp_layer, "flags", "?")
-
-        print(
-            f"[TCP] {src}:{sport} -> {dst}:{dport} "
-            f"| Flags: {flags}"
-        )
-
-
-class UDPProcessor(PacketProcessor):
-    """Process UDP packets."""
-
-    def process(self, packet):
-        """Display UDP packet information."""
-
-        ip_layer = packet[IP]
-
-        src = getattr(ip_layer, "src", "?")
-        dst = getattr(ip_layer, "dst", "?")
-
-        print(f"[UDP] {src} -> {dst}")
-
-
-class ICMPProcessor(PacketProcessor):
-    """Process ICMP packets."""
-
-    def process(self, packet):
-        """Display ICMP packet information."""
-
-        ip_layer = packet[IP]
-
-        src = getattr(ip_layer, "src", "?")
-        dst = getattr(ip_layer, "dst", "?")
-
-        print(f"[ICMP] {src} -> {dst}")
-
-
-class Sniffer:
-    """Capture, analyse and save network packets."""
-
-    def __init__(
-        self,
-        interface,
-        filter_str,
-        output_file,
-        verbose=False,
-        search=None
-    ):
-        """Initialize the sniffer."""
-
-        self.interface = interface
-        self.filter_str = filter_str
-        self.output_file = output_file
-        self.verbose = verbose
-        self.search = search
-
-        self.payload_searcher = PacketProcessor()
-
-        self.processors = {
-            TCP: TCPProcessor(),
-            UDP: UDPProcessor(),
-            ICMP: ICMPProcessor()
-        }
-
-        self.writer = None
-
-        if self.output_file:
-            if PcapWriter is None:
-                raise RuntimeError("PcapWriter is unavailable")
-
-            self.writer = PcapWriter(
-                self.output_file,
-                append=True,
-                sync=False
-            )
-
-    def _has_layer(self, packet, layer):
-        """Check whether a packet contains a layer."""
+            return
 
         try:
-            return packet.haslayer(layer)
-        except (TypeError, AttributeError):
-            return False
+            payload_text = payload.decode(errors="ignore")
+        except (AttributeError, TypeError):
+            payload_text = str(payload)
 
-    def _print_summary(self, packet):
-        """Display a packet summary."""
-
-        summary = getattr(packet, "summary", None)
-
-        if callable(summary):
-            print(summary())
+        if search_term in payload_text:
+            print("[ALERT] Payload Match found!")
 
     def _process_packet(self, packet):
-        """Process, display, search and optionally save a packet."""
+        if self.pcap_writer is not None:
+            self.pcap_writer.write(packet)
 
-        if self.writer:
-            self.writer.write(packet)
+        self._search_payload(packet)
 
-        self.payload_searcher.search_payload(packet, self.search)
+        if not hasattr(packet, "haslayer"):
+            self._dump_packet_if_verbose(packet)
+            return
 
-        if self._has_layer(packet, IP):
+        if not self._has_layer(packet, IP):
+            self._dump_packet_if_verbose(packet)
+            return
 
-            for protocol, processor in self.processors.items():
+        for layer, processor in self.processors:
+            if self._has_layer(packet, layer):
+                processor.process(packet)
+                self._dump_packet_if_verbose(packet)
+                return
 
-                if self._has_layer(packet, protocol):
-                    processor.process(packet)
-                    break
-
-            else:
-                self._print_summary(packet)
-
-        else:
-            self._print_summary(packet)
-
-        if self.verbose and hexdump is not None:
-            hexdump(packet)
+        self._dump_packet_if_verbose(packet)
 
     def start(self):
-        """Start packet capture."""
-
+        """Start capture until interrupted."""
+        print("[INFO] PySniffer initialized.")
         try:
             sniff(
                 iface=self.interface,
                 filter=self.filter_str,
                 prn=self._process_packet,
-                store=False
+                store=False,
             )
-
         except KeyboardInterrupt:
             print("[INFO] Stopping capture...")
-
         finally:
-            if self.writer:
-                self.writer.close()
-                self.writer = None
-
-
-def parse_args():
-    """Parse command-line arguments."""
-
-    parser = argparse.ArgumentParser(
-        description="A simple network sniffer"
-    )
-
-    parser.add_argument(
-        "-i",
-        "--interface",
-        help="Network interface to sniff on",
-        default=None
-    )
-
-    parser.add_argument(
-        "-f",
-        "--filter",
-        dest="filter_str",
-        help="BPF filter to apply",
-        default=None
-    )
-
-    parser.add_argument(
-        "-w",
-        "--write",
-        help="Write captured packets to a PCAP file",
-        default=None
-    )
-
-    parser.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        help="Enable verbose output"
-    )
-
-    parser.add_argument(
-        "-s",
-        "--search",
-        help="Search string in packet payloads",
-        default=None
-    )
-
-    return parser.parse_args()
+            if self.pcap_writer is not None:
+                self.pcap_writer.close()
+                self.pcap_writer = None
 
 
 def main():
-    """Initialize and start the sniffer."""
-
-    args = parse_args()
+    """Parse command-line options and start the network sniffer."""
+    parser = argparse.ArgumentParser(
+        description="Simple Scapy network sniffer"
+    )
+    parser.add_argument(
+        "-i", "--interface",
+        help="network interface to sniff on",
+        default=None,
+    )
+    parser.add_argument(
+        "-f", "--filter",
+        help="BPF filter to apply",
+        default=None,
+    )
+    parser.add_argument(
+        "-w", "--write",
+        help="write captured packets to a PCAP file",
+        default=None,
+    )
+    parser.add_argument(
+        "-s", "--search",
+        help="search string for packet payloads",
+        default=None,
+    )
+    parser.add_argument(
+        "-v", "--verbose",
+        action="store_true",
+        help="print a hexadecimal dump for each packet",
+    )
+    args = parser.parse_args()
 
     sniffer = Sniffer(
-        interface=args.interface,
-        filter_str=args.filter_str,
-        output_file=args.write,
-        verbose=args.verbose,
-        search=args.search
+        args.interface,
+        args.filter,
+        args.write,
+        args.search,
     )
-
+    sniffer.verbose = args.verbose
     sniffer.start()
 
 
