@@ -30,9 +30,10 @@ class TCPProcessor(PacketProcessor):
         """Process a TCP packet."""
         src = packet[IP].src
         dst = packet[IP].dst
-        sport = packet[TCP].sport
-        dport = packet[TCP].dport
-        flags = packet[TCP].flags
+        tcp = packet[TCP]
+        sport = getattr(tcp, "sport", getattr(packet, "sport", "?"))
+        dport = getattr(tcp, "dport", getattr(packet, "dport", "?"))
+        flags = getattr(tcp, "flags", getattr(packet, "flags", "?"))
         print(f"[TCP] {src}:{sport} -> {dst}:{dport} | Flags: {flags}")
 
 
