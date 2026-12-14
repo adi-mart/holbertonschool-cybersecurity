@@ -10,6 +10,47 @@ except ImportError:
     hexdump = None
 
 
+class PacketProcessor:
+    """Base class for packet processors."""
+
+    def process(self, packet):
+        """Process a network packet."""
+        raise NotImplementedError
+
+
+class TCPProcessor(PacketProcessor):
+    """Process TCP packets."""
+
+    def process(self, packet):
+        """Process a TCP packet."""
+        src = packet["IP"].src
+        dst = packet["IP"].dst
+        sport = packet["TCP"].sport
+        dport = packet["TCP"].dport
+        flags = packet["TCP"].flags
+        print(f"[TCP] {src}:{sport} -> {dst}:{dport} | Flags: {flags}")
+
+
+class UDPProcessor(PacketProcessor):
+    """Process UDP packets."""
+
+    def process(self, packet):
+        """Process a UDP packet."""
+        src = packet["IP"].src
+        dst = packet["IP"].dst
+        print(f"[UDP] {src} -> {dst}")
+
+
+class ICMPProcessor(PacketProcessor):
+    """Process ICMP packets."""
+
+    def process(self, packet):
+        """Process an ICMP packet."""
+        src = packet["IP"].src
+        dst = packet["IP"].dst
+        print(f"[ICMP] {src} -> {dst}")
+
+
 class Sniffer:
     """Capture, analyse and save network packets."""
 
@@ -18,6 +59,11 @@ class Sniffer:
         self.filter_str = filter_str
         self.output_file = output_file
         self.verbose = verbose
+        self.processors = {
+            "TCP": TCPProcessor(),
+            "UDP": UDPProcessor(),
+            "ICMP": ICMPProcessor()
+        }
 
         self.writer = None
         if self.output_file:
@@ -59,24 +105,14 @@ class Sniffer:
             self.writer.write(packet)
 
         if self._has_layer(packet, "IP"):
-            src = packet["IP"].src
-            dst = packet["IP"].dst
-
-            if self._has_layer(packet, "TCP"):
-                sport = packet["TCP"].sport
-                dport = packet["TCP"].dport
-                flags = packet["TCP"].flags
-                print(
-                    f"[TCP] {src}:{sport} -> {dst}:{dport} "
-                    f"| Flags: {flags}"
-                )
-            elif self._has_layer(packet, "UDP"):
-                print(f"[UDP] {src} -> {dst}")
-            elif self._has_layer(packet, "ICMP"):
-                print(f"[ICMP] {src} -> {dst}")
+            for protocol, processor in self.processors.items():
+                if self._has_layer(packet, protocol):
+                    processor.process(packet)
+                    break
+            else:
+                print(packet.summary())
         else:
-            summary = getattr(packet, "summary", None)
-            print(summary() if callable(summary) else packet)
+            print(packet.summary())
 
         if self.verbose and hexdump:
             hexdump(packet)
