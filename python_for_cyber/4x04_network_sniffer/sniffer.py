@@ -75,9 +75,11 @@ class Sniffer:
             elif self._has_layer(packet, "ICMP"):
                 print(f"[ICMP] {src} -> {dst}")
         else:
-            print(packet.summary())
+            summary = getattr(packet, "summary", None)
+            if callable(summary):
+                print(summary())
 
-        if self.verbose:
+        if self.verbose and hexdump:
             hexdump(packet)
 
 
