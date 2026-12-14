@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
 from scapy.all import sniff
+import argparse
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="A simple network sniffer"
+    )
+
+    parser.add_argument(
+        "-i", "--interface",
+        help="Network interface to sniff on"
+    )
+
+    parser.add_argument(
+        "-f", "--filter",
+        help="BPF filter to apply"
+    )
+
+    return parser.parse_args()
 
 
 def packet_handler(packet):
@@ -21,8 +39,9 @@ def packet_handler(packet):
 
 
 def main():
+    args = parse_args()
     try:
-        sniff(prn=packet_handler)
+        sniff(iface = args.interface, filter=args.filter, prn=packet_handler)
     except KeyboardInterrupt:
         print("[INFO] Stopping capture...")
 
