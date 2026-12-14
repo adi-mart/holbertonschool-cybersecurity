@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-from scapy.all import sniff
+from scapy.all import sniff, hexdump
 import argparse
 from scapy.utils import PcapWriter
 
@@ -22,6 +22,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-w", "--write",
         help="Write captured packets to a pcap file"
+    )
+
+    parser.add_argument(
+        "-v", "--verbose",
+        action="store_true",
+        help="Enable verbose output"
     )
 
     return parser.parse_args()
@@ -55,6 +61,8 @@ def main():
             writer.write(packet)
         if callable(getattr(packet, "haslayer", None)):
             packet_handler(packet)
+        if args.verbose:
+            print(hexdump(packet))
 
     try:
         sniff(
