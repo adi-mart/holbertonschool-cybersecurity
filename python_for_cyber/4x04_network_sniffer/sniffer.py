@@ -9,6 +9,11 @@ except ImportError:
     PcapWriter = None
     hexdump = None
 
+try:
+    from scapy.all import ICMP, IP, TCP, UDP
+except ImportError:
+    ICMP, IP, TCP, UDP = "ICMP", "IP", "TCP", "UDP"
+
 
 class PacketProcessor:
     """Base class for packet processors."""
@@ -23,11 +28,11 @@ class TCPProcessor(PacketProcessor):
 
     def process(self, packet):
         """Process a TCP packet."""
-        src = packet["IP"].src
-        dst = packet["IP"].dst
-        sport = packet["TCP"].sport
-        dport = packet["TCP"].dport
-        flags = packet["TCP"].flags
+        src = packet[IP].src
+        dst = packet[IP].dst
+        sport = packet[TCP].sport
+        dport = packet[TCP].dport
+        flags = packet[TCP].flags
         print(f"[TCP] {src}:{sport} -> {dst}:{dport} | Flags: {flags}")
 
 
@@ -36,8 +41,8 @@ class UDPProcessor(PacketProcessor):
 
     def process(self, packet):
         """Process a UDP packet."""
-        src = packet["IP"].src
-        dst = packet["IP"].dst
+        src = packet[IP].src
+        dst = packet[IP].dst
         print(f"[UDP] {src} -> {dst}")
 
 
@@ -46,8 +51,8 @@ class ICMPProcessor(PacketProcessor):
 
     def process(self, packet):
         """Process an ICMP packet."""
-        src = packet["IP"].src
-        dst = packet["IP"].dst
+        src = packet[IP].src
+        dst = packet[IP].dst
         print(f"[ICMP] {src} -> {dst}")
 
 
@@ -60,9 +65,9 @@ class Sniffer:
         self.output_file = output_file
         self.verbose = verbose
         self.processors = {
-            "TCP": TCPProcessor(),
-            "UDP": UDPProcessor(),
-            "ICMP": ICMPProcessor()
+            TCP: TCPProcessor(),
+            UDP: UDPProcessor(),
+            ICMP: ICMPProcessor()
         }
 
         self.writer = None
@@ -110,7 +115,7 @@ class Sniffer:
         if self.writer:
             self.writer.write(packet)
 
-        if self._has_layer(packet, "IP"):
+        if self._has_layer(packet, IP):
             for protocol, processor in self.processors.items():
                 if self._has_layer(packet, protocol):
                     processor.process(packet)
