@@ -105,10 +105,15 @@ class Sniffer:
         self.verbose = False
         self.pcap_writer = None
         self.processors = (
-            (TCP, TCPProcessor()),
-            (UDP, UDPProcessor()),
-            (ICMP, ICMPProcessor()),
+            ("TCP", TCP, TCPProcessor()),
+            ("UDP", UDP, UDPProcessor()),
+            ("ICMP", ICMP, ICMPProcessor()),
         )
+        self.stats = {
+            "TCP": 0,
+            "UDP": 0,
+            "ICMP": 0,
+        }
 
         if output_file:
             if PcapWriter is None:
@@ -196,8 +201,9 @@ class Sniffer:
             self._dump_packet_if_verbose(packet)
             return
 
-        for layer, processor in self.processors:
+        for protocol, layer, processor in self.processors:
             if self._has_layer(packet, layer):
+                self.stats[protocol] += 1
                 processor.process(packet)
                 self._dump_packet_if_verbose(packet)
                 return
@@ -216,10 +222,17 @@ class Sniffer:
             )
         except KeyboardInterrupt:
             print("[INFO] Stopping capture...")
+            self._print_stats()
         finally:
             if self.pcap_writer is not None:
                 self.pcap_writer.close()
                 self.pcap_writer = None
+
+    def _print_stats(self):
+        """Print packet counts by protocol."""
+        print("[INFO] Packet statistics:")
+        for protocol, count in self.stats.items():
+            print(f"{protocol}: {count}")
 
 
 def main():
