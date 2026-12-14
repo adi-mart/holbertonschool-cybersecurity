@@ -28,7 +28,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def packet_handler(packet):
-    from scapy.all import ICMP, IP, TCP, UDP
+    from scapy.layers.inet import ICMP, IP, TCP, UDP
 
     if packet.haslayer(IP):
         src = packet[IP].src
