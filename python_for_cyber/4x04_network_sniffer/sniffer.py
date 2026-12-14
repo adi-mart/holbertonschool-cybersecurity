@@ -2,6 +2,7 @@
 from scapy.all import sniff
 import argparse
 
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="A simple network sniffer"
@@ -41,7 +42,7 @@ def packet_handler(packet):
 def main():
     args = parse_args()
     try:
-        sniff(iface = args.interface, filter=args.filter, prn=packet_handler)
+        sniff(iface=args.interface, filter=args.filter, prn=packet_handler)
     except KeyboardInterrupt:
         print("[INFO] Stopping capture...")
 
