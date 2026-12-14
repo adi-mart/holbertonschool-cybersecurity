@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import argparse
-from scapy.all import sniff, hexdump
-from scapy.utils import PcapWriter
+from scapy.all import sniff
 
 
 class Sniffer:
@@ -15,6 +14,8 @@ class Sniffer:
 
         self.writer = None
         if self.output_file:
+            from scapy.utils import PcapWriter
+
             self.writer = PcapWriter(
                 self.output_file,
                 append=True,
@@ -36,16 +37,26 @@ class Sniffer:
             if self.writer:
                 self.writer.close()
 
+    def _has_layer(self, packet, layer):
+        haslayer = getattr(packet, "haslayer", None)
+        if not callable(haslayer):
+            return False
+
+        try:
+            return haslayer(layer)
+        except TypeError:
+            return False
+
     def _process_packet(self, packet):
         """Process, display and optionally save a packet."""
         if self.writer:
             self.writer.write(packet)
 
-        if packet.haslayer("IP"):
+        if self._has_layer(packet, "IP"):
             src = packet["IP"].src
             dst = packet["IP"].dst
 
-            if packet.haslayer("TCP"):
+            if self._has_layer(packet, "TCP"):
                 sport = packet["TCP"].sport
                 dport = packet["TCP"].dport
                 flags = packet["TCP"].flags
@@ -54,16 +65,18 @@ class Sniffer:
                     f"| Flags: {flags}"
                 )
 
-            elif packet.haslayer("UDP"):
+            elif self._has_layer(packet, "UDP"):
                 print(f"[UDP] {src} -> {dst}")
 
-            elif packet.haslayer("ICMP"):
+            elif self._has_layer(packet, "ICMP"):
                 print(f"[ICMP] {src} -> {dst}")
 
         else:
             print(packet.summary())
 
         if self.verbose:
+            from scapy.all import hexdump
+
             hexdump(packet)
 
 
