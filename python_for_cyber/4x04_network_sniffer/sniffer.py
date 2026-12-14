@@ -99,6 +99,12 @@ class Sniffer:
         except TypeError:
             return False
 
+    def _print_summary(self, packet):
+        """Print a one-line summary of the packet if available."""
+        summary = getattr(packet, "summary", None)
+        if callable(summary):
+            print(summary())
+
     def _process_packet(self, packet):
         """Process, display and optionally save a packet."""
         if self.writer:
@@ -110,9 +116,9 @@ class Sniffer:
                     processor.process(packet)
                     break
             else:
-                print(packet.summary())
+                self._print_summary(packet)
         else:
-            print(packet.summary())
+            self._print_summary(packet)
 
         if self.verbose and hexdump:
             hexdump(packet)
