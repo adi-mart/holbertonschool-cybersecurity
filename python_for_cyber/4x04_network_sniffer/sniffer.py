@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from scapy.all import sniff
 import argparse
-from scapy.utils import PcapWriter
 
 
 def parse_args() -> argparse.Namespace:
@@ -54,7 +53,12 @@ def main():
     writer = None
 
     if args.write:
+        from scapy.utils import PcapWriter
+
         writer = PcapWriter(args.write, append=True, sync=False)
+
+    if args.verbose:
+        from scapy.all import hexdump
 
     def handle(packet):
         if writer:
@@ -62,7 +66,7 @@ def main():
         if callable(getattr(packet, "haslayer", None)):
             packet_handler(packet)
         if args.verbose:
-            print(hexdump(packet))
+            hexdump(packet)
 
     try:
         sniff(
