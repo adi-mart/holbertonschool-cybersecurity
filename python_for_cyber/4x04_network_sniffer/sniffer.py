@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
+from scapy.all import sniff
 import argparse
-from scapy.all import sniff, hexdump, PcapWriter
+from scapy.utils import PcapWriter
 
 
 def parse_args() -> argparse.Namespace:
