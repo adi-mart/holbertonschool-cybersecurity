@@ -50,14 +50,12 @@ def main():
     try:
         if args.write:
             with PcapWriter(args.write, append=True, sync=True) as pcap:
-                def write_packet(packet):
-                    pcap.write(packet)
-                    packet_handler(packet)
-
                 sniff(
                     iface=args.interface,
                     filter=args.filter,
-                    prn=write_packet
+                    prn=lambda packet: (
+                        pcap.write(packet), packet_handler(packet)
+                    )
                 )
         else:
             sniff(
