@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 import argparse
+from queue import Queue
+from threading import Thread
+
 from scapy.all import sniff
 
 try:
@@ -104,6 +107,7 @@ class Sniffer:
         self.search = search_str
         self.verbose = False
         self.pcap_writer = None
+        self.packet_queue = Queue()
         self.processors = (
             ("TCP", TCP, TCPProcessor()),
             ("UDP", UDP, UDPProcessor()),
@@ -188,6 +192,7 @@ class Sniffer:
             print("[ALERT] Payload Match found!")
 
     def _process_packet(self, packet):
+        """Write, search, parse and print one packet (Thread 2 work)."""
         if self.pcap_writer is not None:
             self.pcap_writer.write(packet)
 
@@ -210,23 +215,42 @@ class Sniffer:
 
         self._dump_packet_if_verbose(packet)
 
+    def _enqueue_packet(self, packet):
+        """Put a captured packet in the queue (Thread 1 callback)."""
+        self.packet_queue.put(packet)
+
+    def _process_queue(self):
+        """Get packets from the queue until the stop signal (Thread 2)."""
+        while True:
+            packet = self.packet_queue.get()
+            if packet is None:
+                break
+            self._process_packet(packet)
+
     def start(self):
         """Start capture until interrupted."""
         print("[INFO] PySniffer initialized.")
+        interrupted = False
+        processor_thread = Thread(target=self._process_queue)
+        processor_thread.start()
         try:
             sniff(
                 iface=self.interface,
                 filter=self.filter_str,
-                prn=self._process_packet,
+                prn=self._enqueue_packet,
                 store=False,
             )
         except KeyboardInterrupt:
+            interrupted = True
             print("[INFO] Stopping capture...")
-            self._print_stats()
         finally:
+            self.packet_queue.put(None)
+            processor_thread.join()
             if self.pcap_writer is not None:
                 self.pcap_writer.close()
                 self.pcap_writer = None
+        if interrupted:
+            self._print_stats()
 
     def _print_stats(self):
         """Print packet counts by protocol."""
