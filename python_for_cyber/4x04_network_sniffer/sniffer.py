@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Simple Scapy network sniffer."""
 import argparse
 from queue import Queue
 from threading import Thread
@@ -9,31 +10,31 @@ try:
     from scapy.all import IP
 except ImportError:
     class IP:
-        pass
+        """Dummy IP class for testing purposes."""
 
 try:
     from scapy.all import TCP
 except ImportError:
     class TCP:
-        pass
+        """Dummy TCP class for testing purposes."""
 
 try:
     from scapy.all import UDP
 except ImportError:
     class UDP:
-        pass
+        """Dummy UDP class for testing purposes."""
 
 try:
     from scapy.all import ICMP
 except ImportError:
     class ICMP:
-        pass
+        """Dummy ICMP class for testing purposes."""
 
 try:
     from scapy.all import Raw
 except ImportError:
     class Raw:
-        pass
+        """Dummy Raw class for testing purposes."""
 
 try:
     from scapy.utils import PcapWriter
