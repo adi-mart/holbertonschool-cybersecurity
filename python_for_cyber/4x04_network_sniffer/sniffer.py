@@ -63,9 +63,11 @@ class TCPProcessor(PacketProcessor):
 
     def process(self, packet):
         """Process a TCP packet."""
-        src = packet[IP].src
-        dst = packet[IP].dst
-        tcp = packet[TCP]
+        ip = self._get_layer(packet, IP)
+        tcp = self._get_layer(packet, TCP)
+
+        src = getattr(ip, "src", getattr(packet, "src", "?"))
+        dst = getattr(ip, "dst", getattr(packet, "dst", "?"))
         sport = getattr(tcp, "sport", getattr(packet, "sport", "?"))
         dport = getattr(tcp, "dport", getattr(packet, "dport", "?"))
         flags = getattr(tcp, "flags", getattr(packet, "flags", "?"))
@@ -77,8 +79,9 @@ class UDPProcessor(PacketProcessor):
 
     def process(self, packet):
         """Process a UDP packet."""
-        src = packet[IP].src
-        dst = packet[IP].dst
+        ip = self._get_layer(packet, IP)
+        src = getattr(ip, "src", getattr(packet, "src", "?"))
+        dst = getattr(ip, "dst", getattr(packet, "dst", "?"))
         print(f"[UDP] {src} -> {dst}")
 
 
@@ -87,17 +90,17 @@ class ICMPProcessor(PacketProcessor):
 
     def process(self, packet):
         """Process an ICMP packet."""
-        src = packet[IP].src
-        dst = packet[IP].dst
+        ip = self._get_layer(packet, IP)
+        src = getattr(ip, "src", getattr(packet, "src", "?"))
+        dst = getattr(ip, "dst", getattr(packet, "dst", "?"))
         print(f"[ICMP] {src} -> {dst}")
 
 
 class Sniffer:
     """Capture, analyse and save network packets."""
 
-    def __init__(
-        self, interface, filter_str, output_file, verbose=False, search=None
-    ):
+    def __init__(self, interface, filter_str, output_file,
+                 verbose=False, search=None):
         self.interface = interface
         self.filter_str = filter_str
         self.output_file = output_file
@@ -199,7 +202,7 @@ def parse_args() -> argparse.Namespace:
 
     parser.add_argument(
         "-s", "--search",
-        help="Search for a specific string in the packet payload"
+        help="String to search for in packet payloads"
     )
 
     return parser.parse_args()
@@ -213,7 +216,7 @@ def main():
         interface=args.interface,
         filter_str=args.filter_str,
         output_file=args.write,
-        verbose=args.verbose
+        verbose=args.verbose,
         search=args.search
     )
 
