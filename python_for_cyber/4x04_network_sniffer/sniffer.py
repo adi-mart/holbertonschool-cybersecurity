@@ -10,9 +10,9 @@ except ImportError:
     hexdump = None
 
 try:
-    from scapy.all import ICMP, IP, TCP, UDP
+    from scapy.all import ICMP, IP, Raw, TCP, UDP
 except ImportError:
-    ICMP, IP, TCP, UDP = "ICMP", "IP", "TCP", "UDP"
+    ICMP, IP, Raw, TCP, UDP = "ICMP", "IP", "Raw", "TCP", "UDP"
 
 
 class PacketProcessor:
@@ -21,6 +21,41 @@ class PacketProcessor:
     def process(self, packet):
         """Process a network packet."""
         raise NotImplementedError
+
+    def _get_layer(self, packet, layer):
+        """Return the given layer of the packet, or None if unavailable."""
+        try:
+            return packet[layer]
+        except (KeyError, IndexError, TypeError, AttributeError):
+            return None
+
+    def search_payload(self, packet, search):
+        """Print an alert if the search string is found in the payload."""
+        if not search:
+            return False
+
+        haslayer = getattr(packet, "haslayer", None)
+        if not callable(haslayer):
+            return False
+
+        try:
+            if not haslayer(Raw):
+                return False
+        except TypeError:
+            return False
+
+        raw = self._get_layer(packet, Raw)
+        load = getattr(raw, "load", b"")
+
+        if isinstance(load, bytes):
+            payload = load.decode("utf-8", errors="ignore")
+        else:
+            payload = str(load)
+
+        if search in payload:
+            print("[ALERT] Payload Match found!")
+            return True
+        return False
 
 
 class TCPProcessor(PacketProcessor):
@@ -60,11 +95,14 @@ class ICMPProcessor(PacketProcessor):
 class Sniffer:
     """Capture, analyse and save network packets."""
 
-    def __init__(self, interface, filter_str, output_file, verbose=False):
+    def __init__(
+        self, interface, filter_str, output_file, verbose=False, search=None
+    ):
         self.interface = interface
         self.filter_str = filter_str
         self.output_file = output_file
         self.verbose = verbose
+        self.search = search
         self.processors = {
             TCP: TCPProcessor(),
             UDP: UDPProcessor(),
@@ -120,6 +158,7 @@ class Sniffer:
             for protocol, processor in self.processors.items():
                 if self._has_layer(packet, protocol):
                     processor.process(packet)
+                    processor.search_payload(packet, self.search)
                     break
             else:
                 self._print_summary(packet)
@@ -158,6 +197,11 @@ def parse_args() -> argparse.Namespace:
         help="Enable verbose output"
     )
 
+    parser.add_argument(
+        "-s", "--search",
+        help="Search for a specific string in the packet payload"
+    )
+
     return parser.parse_args()
 
 
@@ -170,6 +214,7 @@ def main():
         filter_str=args.filter_str,
         output_file=args.write,
         verbose=args.verbose
+        search=args.search
     )
 
     sniffer.start()
