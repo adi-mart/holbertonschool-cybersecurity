@@ -20,6 +20,10 @@ apache2ctl -M 2>/dev/null | awk '/_module/ { gsub(/_module/, "", $1); printf "%s
 printf '\nStarting Apache service...\n'
 if command -v systemctl >/dev/null 2>&1; then
     systemctl start apache2
+    systemctl is-active --quiet apache2 || {
+        printf 'Error: apache2.service is not active after start.\n' >&2
+        exit 1
+    }
     printf '  apache2.service: Started\n'
 else
     service apache2 start
@@ -31,8 +35,9 @@ command -v curl >/dev/null 2>&1 || {
     printf 'Error: curl is required for the local HTTP health check.\n' >&2
     exit 127
 }
+printf '  curl localhost/: checking HTTP health\n'
 response=$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{time_total}' \
-    --max-time 10 http://127.0.0.1/) || {
+    --max-time 10 http://localhost/) || {
     printf 'Error: Apache did not serve a successful local HTTP request.\n' >&2
     exit 1
 }
