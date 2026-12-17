@@ -6,10 +6,9 @@ if (( $# != 2 )); then
     printf 'Usage: %s PACKAGE VERSION\n' "$0" >&2
     exit 2
 fi
-package=$1
-target_version=$2
+package=${1}; version=${2}
 if [[ ! "$package" =~ ^[a-zA-Z0-9][a-zA-Z0-9+.-]*$ ||
-    ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9.+:~_-]*$ ]]; then
+    ! "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9.+:~_-]*$ ]]; then
     printf 'Error: invalid package name or version.\n' >&2
     exit 2
 fi
@@ -28,16 +27,26 @@ current_version=$(dpkg-query -W -f='${Version}' "$package" 2>/dev/null) || {
     printf 'Error: package %s is not installed.\n' "$package" >&2
     exit 1
 }
-printf 'Target: %s\nCurrent: %s\nRollback to: %s\n\n' "$package" "$current_version" "$target_version"
+printf 'Target: %s\nCurrent: %s\nRollback to: %s\n\n' "$package" "$current_version" "$version"
 printf 'Checking version availability...\n'
-if ! apt-cache show "$package=$target_version" 2>/dev/null |
-    awk -v version="$target_version" '/^Version:/ { if ($2 == version) found=1 } END { exit !found }'; then
-    printf 'Error: version %s is not available in the configured APT indexes.\n' "$target_version" >&2
+available_versions=$(apt-cache madison "$package") || {
+    printf 'Error: apt-cache could not list versions for %s.\n' "$package" >&2
+    exit 1
+}
+if ! awk -F '|' -v requested="$version" '
+    {
+        candidate=$2
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", candidate)
+        if (candidate == requested) found=1
+    }
+    END { exit !found }
+' <<<"$available_versions"; then
+    printf 'Error: version %s is not available in the configured APT cache.\n' "$version" >&2
     exit 1
 fi
-printf '  Version %s found in APT indexes.\n' "$target_version"
+printf '  Version %s found in apt cache.\n' "$version"
 
-simulation=$(apt-get -s --no-remove --allow-downgrades install "$package=$target_version") || {
+simulation=$(apt-get -s install --no-remove --allow-downgrades "$package=$version") || {
     printf 'Error: APT simulation failed; no packages were changed.\n' >&2
     exit 1
 }
@@ -57,7 +66,7 @@ fi
 install -d -o root -g root -m 0700 "$snapshot_dir"
 {
     printf 'Package: %s\nPrevious version: %s\nRequested version: %s\n' \
-        "$package" "$current_version" "$target_version"
+        "$package" "$current_version" "$version"
     printf 'Created UTC: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf '\nAPT simulation:\n%s\n' "$simulation"
 } >"$snapshot_dir/manifest.txt"
@@ -75,34 +84,38 @@ if [[ -s "$snapshot_dir/config-files.list" ]]; then
         --files-from="$snapshot_dir/config-files.list"
 fi
 chmod -R go-rwx "$snapshot_dir"
-printf '\nCreating package-state/config snapshot...\n'
+printf '\nCreating system snapshot (package state and package-owned configuration)...\n'
 printf '  Snapshot ID: %s\n' "$snapshot_id"
 printf '  Snapshot directory: %s\n' "$snapshot_dir"
 printf '  Note: this is not a full filesystem or volume snapshot.\n'
 
 printf '\nPerforming downgrade...\n'
-DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --allow-downgrades \
-    install "$package=$target_version"
+printf '  Replacing %s (%s) with %s...\n' "$package" "$current_version" "$version"
+DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-remove "$package=$version"
 installed_version=$(dpkg-query -W -f='${Version}' "$package")
-if [[ "$installed_version" != "$target_version" ]]; then
+if [[ "$installed_version" != "$version" ]]; then
     printf 'Error: installed version %s does not match requested %s.\n' \
-        "$installed_version" "$target_version" >&2
+        "$installed_version" "$version" >&2
     exit 1
 fi
 printf '\nVerification:\n'
 printf '  Installed version: %s\n  Downgrade: SUCCESSFUL\n' "$installed_version"
+printf '\nTesting application...\n'
 if [[ -n "${ROLLBACK_HEALTHCHECK_URL:-}" ]]; then
     command -v curl >/dev/null 2>&1 || {
         printf 'Error: curl is required for ROLLBACK_HEALTHCHECK_URL.\n' >&2
         exit 127
     }
     if curl --silent --show-error --fail --head --max-time 10 "$ROLLBACK_HEALTHCHECK_URL" >/dev/null; then
-        printf '  Application health check: HTTP request succeeded\n'
+        case "$ROLLBACK_HEALTHCHECK_URL" in
+            https://*) printf '  SSL verification: WORKING\n' ;;
+            *) printf '  Application health check: HTTP request succeeded\n' ;;
+        esac
     else
         printf 'Error: application health check failed at %s.\n' "$ROLLBACK_HEALTHCHECK_URL" >&2
         exit 1
     fi
 else
-    printf '  Application health check: skipped (set ROLLBACK_HEALTHCHECK_URL to test it)\n'
+    printf '  SSL verification: NOT RUN (set ROLLBACK_HEALTHCHECK_URL to the application HTTPS URL)\n'
 fi
 printf '\nRollback complete. Review package holds and security exposure before resuming automation.\n'
