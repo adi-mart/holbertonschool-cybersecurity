@@ -34,7 +34,7 @@ awk '
 
 if (( package_count > 0 )); then
     printf '\nApplying security updates...\n'
-    DEBIAN_FRONTEND=noninteractive apt-get -y -t "$security_target" upgrade
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -t "$security_target"
     printf '  %s packages upgraded.\n' "$package_count"
 else
     printf '\nNo package upgrades are currently available from %s.\n' "$security_target"

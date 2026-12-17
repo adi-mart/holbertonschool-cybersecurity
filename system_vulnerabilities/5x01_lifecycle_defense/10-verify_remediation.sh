@@ -49,8 +49,8 @@ else
 fi
 
 ssh_effective=$(sshd -T 2>/dev/null || true)
-if grep -qi '^permitrootlogin no$' <<<"$ssh_effective" &&
-    grep -qi '^passwordauthentication no$' <<<"$ssh_effective"; then
+if grep -qi '^PermitRootLogin no$' <<<"$ssh_effective" &&
+    grep -qi '^PasswordAuthentication no$' <<<"$ssh_effective"; then
     report HIGH 'SSH root/password authentication' 'REMEDIATED (effective configuration disables both)'
 else
     report HIGH 'SSH root/password authentication' 'NOT REMEDIATED (effective sshd settings are not hardened)'

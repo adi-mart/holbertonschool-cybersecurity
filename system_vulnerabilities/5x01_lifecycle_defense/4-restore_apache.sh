@@ -12,7 +12,7 @@ command -v apache2ctl >/dev/null 2>&1 || {
 }
 
 printf 'Configuration test...\n'
-apache2ctl configtest
+apache2ctl -t
 printf '  Syntax: OK\n'
 printf '  Modules loaded:'
 apache2ctl -M 2>/dev/null | awk '/_module/ { gsub(/_module/, "", $1); printf "%s%s", (n++ ? ", " : " "), $1 } END { print "" }'
