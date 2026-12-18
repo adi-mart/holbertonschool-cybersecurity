@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$SCRIPT_DIR/lib-hardening.sh"
+require_root
+
+output_dir=${HARDENING_LOG_DIR:-/var/log/hardening}
+install -d -m 0750 "$output_dir"
+log_file="$output_dir/master-$(date +%Y%m%d-%H%M%S).log"
+exec > >(tee -a "$log_file") 2>&1
+
+printf '=== Bastion Host Master Hardening ===\n'
+printf 'Log: %s\n' "$log_file"
+printf 'This workflow changes kernel settings, packages, mount configuration, services, file modes, and account access.\n'
+printf 'Review the scripts and confirm recovery access and backups before proceeding.\n'
+if ! confirm 'Apply the complete hardening workflow to this host?'; then
+    printf 'Cancelled; no hardening actions were started.\n'
+    exit 0
+fi
+
+export HARDENING_ASSUME_YES=1
+run_step() {
+    local script=$1
+    printf '\n[%s] %s\n' "$(date --iso-8601=seconds)" "$script"
+    bash "$SCRIPT_DIR/$script"
+}
+
+run_step 0-lynis_baseline.sh
+for script in \
+    2-disable_forwarding.sh \
+    3-block_redirects.sh \
+    4-rp_filter.sh \
+    5-syn_cookies.sh \
+    6-icmp_config.sh \
+    7-source_routing.sh \
+    10-remove_compilers.sh \
+    11-restrict_nettools.sh \
+    15-remove_suid.sh \
+    17-harden_tmp.sh \
+    18-harden_other_tmp.sh \
+    20-minimize_services.sh \
+    21-lock_root.sh \
+    22-legal_banner.sh \
+    8-verify_kernel.sh \
+    19-verify_filesystem.sh \
+    23-final_audit.sh; do
+    run_step "$script"
+done
+
+printf '\nMaster hardening workflow completed.\n'
+printf 'Review the log and final audit before approving production use: %s\n' "$log_file"
