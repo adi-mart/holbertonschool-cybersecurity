@@ -4,7 +4,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
 require_root
 
-for command_name in lynis sudo sshd visudo systemctl apt-get; do
+for command_name in lynis sudo sshd visudo systemctl apt-get findmnt; do
     require_command "$command_name"
 done
 admin_user=${SUDO_USER:-}
@@ -81,6 +81,18 @@ verify_compiler_removal() {
     printf 'Compiler verification: gcc, g++, and make are absent.\n'
 }
 
+verify_tmp_hardening() {
+    local mountpoint
+    for mountpoint in /tmp /var/tmp /dev/shm; do
+        mount_has_options "$mountpoint" noexec nosuid nodev || {
+            printf 'Error: %s is missing required noexec,nosuid,nodev mount options.\n' \
+                "$mountpoint" >&2
+            return 1
+        }
+    done
+    printf 'Filesystem verification: noexec,nosuid,nodev active on /tmp, /var/tmp, and /dev/shm.\n'
+}
+
 run_step 0-lynis_baseline.sh
 run_step 9-package_audit.sh
 run_step 12-lolbins_audit.sh
@@ -107,6 +119,7 @@ for script in \
     run_step "$script"
     [[ $script != 10-remove_compilers.sh ]] || verify_compiler_removal
     [[ $script != 8-verify_kernel.sh ]] || verify_kernel_controls
+    [[ $script != 19-verify_filesystem.sh ]] || verify_tmp_hardening
 done
 
 printf '\nMaster hardening workflow completed.\n'
