@@ -69,6 +69,18 @@ verify_kernel_controls() {
     done
 }
 
+verify_compiler_removal() {
+    local compiler
+    for compiler in gcc g++ make; do
+        if command -v "$compiler" >/dev/null 2>&1; then
+            printf 'Error: compiler/build tool remains available: %s (%s).\n' \
+                "$compiler" "$(command -v "$compiler")" >&2
+            return 1
+        fi
+    done
+    printf 'Compiler verification: gcc, g++, and make are absent.\n'
+}
+
 run_step 0-lynis_baseline.sh
 run_step 9-package_audit.sh
 run_step 12-lolbins_audit.sh
@@ -93,6 +105,7 @@ for script in \
     13-suid_audit.sh \
     23-final_audit.sh; do
     run_step "$script"
+    [[ $script != 10-remove_compilers.sh ]] || verify_compiler_removal
     [[ $script != 8-verify_kernel.sh ]] || verify_kernel_controls
 done
 
