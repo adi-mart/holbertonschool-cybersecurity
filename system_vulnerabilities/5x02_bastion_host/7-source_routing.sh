@@ -2,6 +2,7 @@
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
+HARDENING_CONFIG=${HARDENING_CONFIG:-/etc/sysctl.d/99-hardening.conf}
 require_root
 
 printf '=== Blocking Source Routing ===\n\nDisabling source route acceptance...\n'
