@@ -13,8 +13,12 @@ install -d -m 0750 "$output_dir"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
-find / \( -path /proc -o -path /sys -o -path /dev -o -path /run \) -prune -o \
-    -type f \( -perm -4000 -o -perm -2000 \) -print | sort > "$tmp"
+find / -perm -4000 -type f \
+    ! -path '/proc/*' ! -path '/sys/*' ! -path '/dev/*' ! -path '/run/*' -print \
+    -o \( -path /proc -o -path /sys -o -path /dev -o -path /run \) -prune \
+    -o -perm -2000 -type f \
+    ! -path '/proc/*' ! -path '/sys/*' ! -path '/dev/*' ! -path '/run/*' -print |
+    sort -u > "$tmp"
 suid_count=0
 sgid_count=0
 unknown_count=0

@@ -50,11 +50,18 @@ if ! sshd -t; then
 fi
 ssh_unit=ssh.service
 systemctl is-active --quiet "$ssh_unit" || ssh_unit=sshd.service
-if ! systemctl reload "$ssh_unit"; then
+reload_ssh() {
+    case "$1" in
+        ssh.service) systemctl reload ssh.service ;;
+        sshd.service) systemctl reload sshd.service ;;
+        *) printf 'Error: unsupported SSH service unit: %s\n' "$1" >&2; return 1 ;;
+    esac
+}
+if ! reload_ssh "$ssh_unit"; then
     printf 'Error: SSH reload failed; restoring prior banner configuration.\n' >&2
     if [[ -n $banner_backup ]]; then cp -a "$banner_backup" "$banner"; else rm -f "$banner"; fi
     if [[ -n $dropin_backup ]]; then cp -a "$dropin_backup" "$dropin"; else rm -f "$dropin"; fi
-    systemctl reload "$ssh_unit" || printf 'Error: previous SSH configuration could not be reloaded; investigate immediately.\n' >&2
+    reload_ssh "$ssh_unit" || printf 'Error: previous SSH configuration could not be reloaded; investigate immediately.\n' >&2
     exit 1
 fi
 

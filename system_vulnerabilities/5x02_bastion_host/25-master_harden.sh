@@ -50,6 +50,25 @@ run_step() {
     bash "$SCRIPT_DIR/$script"
 }
 
+verify_kernel_controls() {
+    local control key expected actual
+    local -a controls=(
+        'net.ipv4.ip_forward=0'
+        'net.ipv6.conf.all.forwarding=0'
+        'net.ipv4.conf.all.accept_redirects=0'
+        'net.ipv4.tcp_syncookies=1'
+    )
+    for control in "${controls[@]}"; do
+        key=${control%%=*}
+        expected=${control#*=}
+        actual=$(sysctl -n "$key")
+        [[ $actual == "$expected" ]] || {
+            printf 'Error: kernel control %s is %s; expected %s.\n' "$key" "$actual" "$expected" >&2
+            return 1
+        }
+    done
+}
+
 run_step 0-lynis_baseline.sh
 run_step 9-package_audit.sh
 run_step 12-lolbins_audit.sh
@@ -74,6 +93,7 @@ for script in \
     13-suid_audit.sh \
     23-final_audit.sh; do
     run_step "$script"
+    [[ $script != 8-verify_kernel.sh ]] || verify_kernel_controls
 done
 
 printf '\nMaster hardening workflow completed.\n'
