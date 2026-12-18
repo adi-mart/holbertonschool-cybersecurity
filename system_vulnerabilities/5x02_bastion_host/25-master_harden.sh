@@ -93,6 +93,22 @@ verify_tmp_hardening() {
     printf 'Filesystem verification: noexec,nosuid,nodev active on /tmp, /var/tmp, and /dev/shm.\n'
 }
 
+verify_service_minimization() {
+    local service enabled
+    for service in cups.service avahi-daemon.service bluetooth.service; do
+        if systemctl is-active --quiet "$service"; then
+            printf 'Error: unnecessary service remains active: %s.\n' "$service" >&2
+            return 1
+        fi
+        enabled=$(systemctl is-enabled "$service" 2>/dev/null || true)
+        if [[ $enabled == enabled || $enabled == enabled-runtime ]]; then
+            printf 'Error: unnecessary service remains enabled: %s.\n' "$service" >&2
+            return 1
+        fi
+    done
+    printf 'Service verification: cups, avahi-daemon, and bluetooth are inactive and disabled.\n'
+}
+
 run_step 0-lynis_baseline.sh
 run_step 9-package_audit.sh
 run_step 12-lolbins_audit.sh
@@ -120,6 +136,7 @@ for script in \
     [[ $script != 10-remove_compilers.sh ]] || verify_compiler_removal
     [[ $script != 8-verify_kernel.sh ]] || verify_kernel_controls
     [[ $script != 19-verify_filesystem.sh ]] || verify_tmp_hardening
+    [[ $script != 20-minimize_services.sh ]] || verify_service_minimization
 done
 
 printf '\nMaster hardening workflow completed.\n'
