@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 
 set -euo pipefail
 
@@ -38,6 +38,7 @@ persist_sysctls() {
     install -d -m 0755 "$config_dir"
     touch "$HARDENING_CONFIG"
     chmod 0644 "$HARDENING_CONFIG"
+    chown root:root "$HARDENING_CONFIG"
 
     temp=$(mktemp "${HARDENING_CONFIG}.XXXXXX")
     cp -p "$HARDENING_CONFIG" "$temp"
@@ -61,18 +62,21 @@ persist_sysctls() {
     done
 
     chmod 0644 "$temp"
+    chown root:root "$temp"
     mv "$temp" "$HARDENING_CONFIG"
 }
 
 ensure_fstab_entry() {
-    local target=$1 entry=$2 temp
+    local target=$1 entry=$2 temp backup
 
     require_root
     [[ -e /etc/fstab ]] || { printf 'Error: /etc/fstab does not exist.\n' >&2; return 1; }
     if grep -Fqx "$entry" /etc/fstab; then
         return 0
     fi
-    cp -a /etc/fstab "/etc/fstab.hardening.$(date +%Y%m%d%H%M%S).bak"
+    backup=$(mktemp /etc/fstab.hardening.XXXXXX)
+    cp -a /etc/fstab "$backup"
+    printf '  Backup saved to %s\n' "$backup"
     temp=$(mktemp /etc/fstab.XXXXXX)
     awk -v target="$target" '
         $0 ~ /^[[:space:]]*#/ { print; next }

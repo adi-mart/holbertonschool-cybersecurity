@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
@@ -11,7 +11,5 @@ printf '\nApplying changes...\n'
 persist_sysctls net.ipv4.ip_forward 0 net.ipv6.conf.all.forwarding 0
 printf '\nMaking persistent in %s...\n' "$HARDENING_CONFIG"
 printf '\nVerification:\n'
-for key in "${keys[@]}"; do
-    value=$(sysctl -n "$key")
-    printf '  %s: %s\n' "${key#net.ipv4.}" "$([[ $value == 0 ]] && echo DISABLED || echo ENABLED)"
-done
+printf '  IPv4 forwarding: %s\n' "$([[ $(sysctl -n net.ipv4.ip_forward) == 0 ]] && echo DISABLED || echo ENABLED)"
+printf '  IPv6 forwarding: %s\n' "$([[ $(sysctl -n net.ipv6.conf.all.forwarding) == 0 ]] && echo DISABLED || echo ENABLED)"

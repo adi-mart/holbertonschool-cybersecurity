@@ -1,14 +1,21 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
 require_root
+require_command readlink
+require_command stat
 
 paths=()
+declare -A seen=()
 for binary in nc ncat nmap tcpdump; do
     path=$(command -v "$binary" 2>/dev/null || true)
-    if [[ -n $path && -f $path && ! -L $path ]]; then
-        paths+=("$path")
+    if [[ -n $path && -e $path ]]; then
+        path=$(readlink -f "$path")
+        if [[ -f $path && -z ${seen[$path]+set} ]]; then
+            paths+=("$path")
+            seen[$path]=1
+        fi
     fi
 done
 if ((${#paths[@]} == 0)); then

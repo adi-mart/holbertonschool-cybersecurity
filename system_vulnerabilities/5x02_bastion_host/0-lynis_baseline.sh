@@ -1,10 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
 
 require_command lynis
+require_root
 report=${LYNIS_REPORT_FILE:-/var/log/lynis-report.dat}
 output_dir=${HARDENING_LOG_DIR:-/var/log/hardening}
 
@@ -18,7 +19,6 @@ warnings=$(awk -F= '$1 == "warning[]" { count++ } END { print count+0 }' "$repor
 suggestions=$(awk -F= '$1 == "suggestion[]" { count++ } END { print count+0 }' "$report")
 [[ -n $score && -n $tests ]] || { printf 'Error: Lynis report is missing score or test count.\n' >&2; exit 1; }
 
-require_root
 install -d -m 0750 "$output_dir"
 baseline="$output_dir/baseline-$(date +%Y%m%d).txt"
 {

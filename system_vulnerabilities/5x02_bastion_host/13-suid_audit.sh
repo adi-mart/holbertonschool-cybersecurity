@@ -1,8 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
 require_root
+require_command find
+require_command sort
+require_command stat
 
 output_dir=${HARDENING_LOG_DIR:-/var/log/hardening}
 report=${SUID_REPORT_FILE:-$output_dir/suid_audit.txt}
@@ -10,8 +13,8 @@ install -d -m 0750 "$output_dir"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
-find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run \) -prune -o \
-    -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null | sort > "$tmp"
+find / \( -path /proc -o -path /sys -o -path /dev -o -path /run \) -prune -o \
+    -type f \( -perm -4000 -o -perm -2000 \) -print | sort > "$tmp"
 suid_count=0
 sgid_count=0
 unknown_count=0

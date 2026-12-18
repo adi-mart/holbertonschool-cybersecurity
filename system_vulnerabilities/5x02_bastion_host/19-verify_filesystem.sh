@@ -1,8 +1,9 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
 require_command findmnt
+require_command mktemp
 failed=0
 
 printf '=== Filesystem Hardening Verification ===\n\n'

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
@@ -16,10 +16,13 @@ fi
 printf '\nApplying hardening options...\n\nMethod: Dedicated tmpfs mount\nAdding to /etc/fstab:\n  tmpfs /tmp tmpfs defaults,noexec,nosuid,nodev 0 0\n'
 ensure_fstab_entry /tmp 'tmpfs /tmp tmpfs defaults,noexec,nosuid,nodev 0 0'
 printf '\nMounting /tmp with restrictions...\n'
-if mountpoint -q /tmp; then
+current_type=$(findmnt -n -o FSTYPE --target /tmp)
+if mount_has_options /tmp noexec nosuid nodev; then
+    printf '  Required mount options are already active.\n'
+elif [[ $current_type == tmpfs ]]; then
     mount -o remount,noexec,nosuid,nodev /tmp
 else
-    mount /tmp
+    mount -t tmpfs -o defaults,noexec,nosuid,nodev tmpfs /tmp
 fi
 
 printf '\nVerification:\n'

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
@@ -6,6 +6,7 @@ require_root
 require_command sudo
 require_command passwd
 require_command sshd
+require_command visudo
 
 admin_user=${SUDO_USER:-}
 [[ -n $admin_user && $admin_user != root ]] || {

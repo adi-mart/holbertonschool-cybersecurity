@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
@@ -8,10 +8,25 @@ require_command sshd
 banner=/etc/issue.net
 dropin_dir=/etc/ssh/sshd_config.d
 dropin=$dropin_dir/99-hardening-banner.conf
+if ! systemctl is-active --quiet ssh.service && ! systemctl is-active --quiet sshd.service; then
+    printf 'Error: SSH service is not active; refusing to change its configuration.\n' >&2
+    exit 1
+fi
+if ! confirm 'Install the SSH legal banner and reload the active SSH service?'; then
+    printf 'Cancelled; no configuration was changed.\n'
+    exit 0
+fi
 install -d -m 0755 "$dropin_dir"
-if [[ -e $banner ]]; then cp -a "$banner" "$banner.hardening.$(date +%Y%m%d%H%M%S).bak"; fi
-if [[ -e $dropin ]]; then cp -a "$dropin" "$dropin.hardening.$(date +%Y%m%d%H%M%S).bak"; fi
-
+banner_backup=''
+dropin_backup=''
+if [[ -e $banner ]]; then
+    banner_backup="$banner.hardening.$(date +%Y%m%d%H%M%S).bak"
+    cp -a "$banner" "$banner_backup"
+fi
+if [[ -e $dropin ]]; then
+    dropin_backup="$dropin.hardening.$(date +%Y%m%d%H%M%S).bak"
+    cp -a "$dropin" "$dropin_backup"
+fi
 cat > "$banner" <<'BANNER'
 =====================================
 AUTHORIZED ACCESS ONLY
@@ -29,16 +44,17 @@ chmod 0644 "$dropin"
 
 if ! sshd -t; then
     printf 'Error: sshd rejected the new configuration; restoring saved files.\n' >&2
-    [[ -e $banner.hardening.* ]] && cp -a "$(ls -t "$banner".hardening.* | head -n1)" "$banner" || :
-    [[ -e $dropin.hardening.* ]] && cp -a "$(ls -t "$dropin".hardening.* | head -n1)" "$dropin" || rm -f "$dropin"
+    if [[ -n $banner_backup ]]; then cp -a "$banner_backup" "$banner"; else rm -f "$banner"; fi
+    if [[ -n $dropin_backup ]]; then cp -a "$dropin_backup" "$dropin"; else rm -f "$dropin"; fi
     exit 1
 fi
-if systemctl is-active --quiet ssh.service; then
-    systemctl reload ssh.service
-elif systemctl is-active --quiet sshd.service; then
-    systemctl reload sshd.service
-else
-    printf 'Error: SSH service is not active; banner saved but service was not reloaded.\n' >&2
+ssh_unit=ssh.service
+systemctl is-active --quiet "$ssh_unit" || ssh_unit=sshd.service
+if ! systemctl reload "$ssh_unit"; then
+    printf 'Error: SSH reload failed; restoring prior banner configuration.\n' >&2
+    if [[ -n $banner_backup ]]; then cp -a "$banner_backup" "$banner"; else rm -f "$banner"; fi
+    if [[ -n $dropin_backup ]]; then cp -a "$dropin_backup" "$dropin"; else rm -f "$dropin"; fi
+    systemctl reload "$ssh_unit" || printf 'Error: previous SSH configuration could not be reloaded; investigate immediately.\n' >&2
     exit 1
 fi
 

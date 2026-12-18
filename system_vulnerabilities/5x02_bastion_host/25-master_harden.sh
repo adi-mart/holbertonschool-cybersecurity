@@ -1,8 +1,33 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-hardening.sh"
 require_root
+
+for command_name in lynis sudo sshd visudo systemctl apt-get; do
+    require_command "$command_name"
+done
+admin_user=${SUDO_USER:-}
+[[ -n $admin_user && $admin_user != root ]] || {
+    printf 'Error: run this master workflow via sudo from a non-root administrator account.\n' >&2
+    exit 1
+}
+sudo -l -U "$admin_user" >/dev/null 2>&1 || {
+    printf 'Error: sudo access for %s could not be verified; refusing partial hardening.\n' "$admin_user" >&2
+    exit 1
+}
+visudo -c >/dev/null || {
+    printf 'Error: sudoers configuration is invalid; refusing partial hardening.\n' >&2
+    exit 1
+}
+[[ $(sshd -T 2>/dev/null | awk '$1 == "permitrootlogin" { print $2; exit }') == no ]] || {
+    printf 'Error: effective SSH PermitRootLogin is not "no"; refusing partial hardening.\n' >&2
+    exit 1
+}
+if ! systemctl is-active --quiet ssh.service && ! systemctl is-active --quiet sshd.service; then
+    printf 'Error: SSH service must be active before this workflow can proceed.\n' >&2
+    exit 1
+fi
 
 output_dir=${HARDENING_LOG_DIR:-/var/log/hardening}
 install -d -m 0750 "$output_dir"
@@ -26,6 +51,9 @@ run_step() {
 }
 
 run_step 0-lynis_baseline.sh
+run_step 9-package_audit.sh
+run_step 12-lolbins_audit.sh
+run_step 13-suid_audit.sh
 for script in \
     2-disable_forwarding.sh \
     3-block_redirects.sh \
@@ -43,6 +71,7 @@ for script in \
     22-legal_banner.sh \
     8-verify_kernel.sh \
     19-verify_filesystem.sh \
+    13-suid_audit.sh \
     23-final_audit.sh; do
     run_step "$script"
 done

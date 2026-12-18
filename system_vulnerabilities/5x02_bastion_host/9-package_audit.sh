@@ -1,5 +1,9 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
+command -v dpkg-query >/dev/null 2>&1 || {
+    printf 'Error: dpkg-query is required for this Debian/Ubuntu package audit.\n' >&2
+    exit 127
+}
 
 check_package() {
     local package=$1 description=$2
@@ -16,14 +20,14 @@ for item in 'gcc|GNU C Compiler' 'g++|GNU C++ Compiler' 'make|Build automation' 
     IFS='|' read -r package description <<< "$item"
     found=0
     check_package "$package" "$description"
-    ((dev+=found))
+    dev=$((dev + found))
 done
 printf '\nChecking for network tools...\n'
 for item in 'netcat-openbsd|Network Swiss Army Knife' 'nmap|Network scanner' 'tcpdump|Packet capture'; do
     IFS='|' read -r package description <<< "$item"
     found=0
     check_package "$package" "$description"
-    ((network+=found))
+    network=$((network + found))
 done
 printf '\nChecking for remote access tools...\n'
 found=0

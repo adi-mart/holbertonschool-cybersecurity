@@ -1,7 +1,7 @@
 # Bastion Host Hardening Report
 
-**Status:** Exercise deliverable; host changes and audit results are unverified  
-**System:** Ubuntu/Linux bastion or web server (confirm distribution and release before use)  
+**Status:** Exercise deliverable; host changes and audit results are unverified
+**System:** Ubuntu/Linux bastion or web server (confirm distribution and release before use)
 **Prepared:** 18 December 2026
 
 ## 1. Executive Summary
@@ -78,7 +78,7 @@ Final Lynis score and comparison: **Not measured**. Run `23-final_audit.sh` afte
 - [ ] Final Lynis report reviewed; remaining risks and exceptions accepted.
 - [ ] CISO/system-owner sign-off recorded before deployment.
 
-**Approver:** ____________________  
-**Role:** ____________________  
-**Date:** ____________________  
+**Approver:** ____________________
+**Role:** ____________________
+**Date:** ____________________
 **Decision / exceptions:** ______________________________________________
